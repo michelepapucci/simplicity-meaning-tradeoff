@@ -43,7 +43,8 @@
   const JSHORT = { qwen38_27b: "Qwen", gptoss120b: "gpt-oss" };
   const jSym = (k) => JSYM[k] || "diamond";
   const jcol = (k, dim) => `llm_${k}_${dim}`;
-  const judgeOf = (m) => { const x = /^llm_(.+)_([MS])$/.exec(m); return x && JNAME[x[1]] ? { key: x[1], dim: x[2] } : null; };
+  const judgeOf = (m) => { const x = /^llm_(.+)_(M|S|overall)$/.exec(m); return x && JNAME[x[1]] ? { key: x[1], dim: x[2] } : null; };
+  const DIMWORD = { M: "meaning", S: "simplicity", overall: "overall" };
   const judgeLegend = (suffix = "") => JUDGES.map((j) => ({ label: `${j.name} judge${suffix}`, color: T.ink, kind: jSym(j.key) }));
 
   // ---------------------------------------------------------------- tokens, names, formatting
@@ -56,11 +57,13 @@
       neg: css("--div-neg"), mid: css("--div-mid"), pos: css("--div-pos"), accent: css("--accent"), wash: css("--wash"), plan: css("--plan"),
     };
   }
-  const GROUPS = ["similarity", "learned", "proxy"];
-  const GROUP_LABEL = { similarity: "Similarity to references / source", learned: "Learned metric", proxy: "Length / readability proxy" };
-  const groupOf = (m) => D.names.group[m] || (String(m).startsWith("llm_") ? "llm" : "other");
+  const GROUPS = ["llm", "similarity", "learned", "proxy"];
+  const GROUP_LABEL = { llm: "LLM judge", similarity: "Similarity to references / source", learned: "Learned metric", proxy: "Length / readability proxy" };
+  const groupOf = (m) => (String(m).startsWith("llm_") ? "llm" : D.names.group[m] || "other");
   const gColor = (g) => ({ similarity: T.s1, learned: T.s2, proxy: T.s3 }[g] || T.ink);
-  const mName = (m) => { const j = judgeOf(m); return j ? `${JNAME[j.key]} judge` : D.names.short[m] || D.names.metric[m] || m; };
+  // judges are metrics: one per judge and question, e.g. "Qwen (simplicity)"
+  const mName = (m) => { const j = judgeOf(m); return j ? `${JSHORT[j.key] || JNAME[j.key]} (${DIMWORD[j.dim]})` : D.names.short[m] || D.names.metric[m] || m; };
+  const mSym = (m) => { const j = judgeOf(m); return j ? jSym(j.key) : "circle"; };
   const bName = (b) => D.names.bench[b] || b;
   const minus = (s) => s.replace(/-/g, "−");
   // d must be a number: table cells call fmt(value, row), so a row object must not become the precision
@@ -107,7 +110,8 @@
       return el("span", {}, sw, document.createTextNode(it.label));
     }));
   }
-  const groupLegend = (id, extra = []) => legend(id, [...GROUPS.map((g) => ({ label: GROUP_LABEL[g], color: gColor(g) })), ...extra]);
+  // metric groups; judges are added by the figures that show them (one symbol per judge)
+  const groupLegend = (id, extra = []) => legend(id, [...GROUPS.filter((g) => g !== "llm").map((g) => ({ label: GROUP_LABEL[g], color: gColor(g) })), ...extra]);
 
   // table view (textContent only)
   function table(rows, cols) {
@@ -168,12 +172,47 @@
   function put(id, node, extra) { const box = $(id); if (!box) return; box.replaceChildren(node); if (extra) box.append(extra); }
 
   // ---------------------------------------------------------------- data helpers
-  const fpObs = E1.fingerprints.filter((r) => r.variant === "observed");
-  const benches = [...new Set(fpObs.map((r) => r.resource))];
-  const rhoOf = Object.fromEntries(E1.rho.studies.map((s) => [s.label, s.rho]));
-  const benchOptions = [...benches].sort((a, b) => rhoOf[b] - rhoOf[a]).map((b) => [b, `${bName(b)} (ρ = ${f2(rhoOf[b])})`]);
+  // F3: the three-factor analysis (meaning, simplicity, length = compression ratio), judges as metrics (exploratory)
+  const F3 = D.fp3;
+  const fpObs = E1.fingerprints.filter((r) => r.variant === "observed");      // pre-registered two-factor fingerprints
+  const FP = F3.fingerprints;
+  const BENCH = Object.fromEntries(F3.bench.map((b) => [b.resource, b]));
+  const rhoOf = Object.fromEntries(F3.bench.map((b) => [b.resource, b.r_MS]));
+  const benches = [...F3.bench].sort((a, b) => b.r_MS - a.r_MS).map((b) => b.resource);
+  const benchOptions = benches.map((b) => [b, `${bName(b)} (r(M, S) = ${f2(rhoOf[b])})`]);
+  const BSHORT = { simpda: "Simplicity-DA", structural: "Structural", asset_ratings: "ASSET", scialom21_human: "Scialom (hum.)",
+    scialom21_system: "Scialom (sys.)", simpda_2022: "SimpDA 22", simplikert_2022: "SimpLikert 22", qats2016: "QATS 2016", llm_era: "Wu & Arase" };
+  const bShort = (b) => BSHORT[b] || bName(b);
   const metricOrder = (ms) => [...ms].sort((a, b) => GROUPS.indexOf(groupOf(a)) - GROUPS.indexOf(groupOf(b)) || mName(a).localeCompare(mName(b)));
   const ALIGNED_R2 = 0.04;   // R >= 0.20
+  const fpGet = (m, b) => FP.find((r) => r.metric === m && r.resource === b);
+  const allMetrics = metricOrder([...new Set(FP.map((r) => r.metric))]);
+  const jShort = (m) => { const j = judgeOf(m); return j ? `${JSHORT[j.key]} ${j.dim === "overall" ? "overall" : j.dim}` : SHORTN(m); };
+  const SHORTN = (m) => D.names.short[m] || D.names.metric[m] || m;
+  const FACT = { M: "meaning", S: "simplicity", L: "length" };
+  const FACT_AXIS = { M: "human meaning", S: "human simplicity", L: "length (compression ratio)" };
+  const pairKey = (a, b) => ({ MS: "r_MS", SM: "r_MS", ML: "r_ML", LM: "r_ML", SL: "r_SL", LS: "r_SL" }[a + b]);
+  const sig3 = (b) => [[1, b.r_MS, b.r_ML], [b.r_MS, 1, b.r_SL], [b.r_ML, b.r_SL, 1]];
+  const matVec = (A, x) => A.map((row) => row.reduce((s, a, i) => s + a * x[i], 0));
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  function solve(A, c) {                     // Gaussian elimination with partial pivoting; null if singular
+    const n = c.length, M = A.map((r, i) => [...r, c[i]]);
+    for (let i = 0; i < n; i++) {
+      let p = i;
+      for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k;
+      if (Math.abs(M[p][i]) < 1e-10) return null;
+      [M[i], M[p]] = [M[p], M[i]];
+      for (let k = i + 1; k < n; k++) { const f = M[k][i] / M[i][i]; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; }
+    }
+    const x = new Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / M[i][i]; }
+    return x;
+  }
+  const ranksOf = (xs) => { const o = xs.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]); const r = new Array(xs.length); o.forEach(([, i], k) => (r[i] = k + 1)); return r; };
+  const pearson = (a, b) => { const ma = mean(a), mb = mean(b); let s = 0, sa = 0, sb = 0; a.forEach((x, i) => { s += (x - ma) * (b[i] - mb); sa += (x - ma) ** 2; sb += (b[i] - mb) ** 2; }); return s / Math.sqrt(sa * sb); };
+  const spearman = (a, b) => pearson(ranksOf(a), ranksOf(b));
+  const symOf = (m) => mSym(m);
+  const colOf = (m) => gColor(groupOf(m));
 
   // ---------------------------------------------------------------- header bits
   document.querySelectorAll('[data-bind="generated"]').forEach((n) => (n.textContent = D.generated));
@@ -184,7 +223,7 @@
     const P = JUDGES.map((j) => ({ ...j, ...prog(j.key) }));
     const nDone = P.filter((p) => p.done >= p.tot).length;
     const tiles = [
-      { label: "Experiment 1 · natural benchmarks", value: "Final", sub: "9 benchmarks, 19 metrics, pre-registered", frac: 1 },
+      { label: "Experiment 1 · natural benchmarks", value: "Final", sub: "9 benchmarks, 18 metrics + 2 judges; (M, S, L) fingerprints", frac: 1 },
       { label: "Experiment 2 · contrast set", value: "Pilot, 1 of 3 annotators", sub: "199 items rated; full set planned for Dec", frac: 1 / 3 },
       { label: "Experiment 3 · LLM judges", value: nDone === P.length ? "Both judges done" : `${nDone} of ${P.length} judges done`,
         sub: "natural sample and contrast pilot; full contrast set planned", frac: P.reduce((s, p) => s + Math.min(1, p.done / p.tot), 0) / P.length },
@@ -203,32 +242,44 @@
       : `${p.name} (${how[p.key] || ""}): running, ${p.done.toLocaleString("en-US")} of ${p.tot.toLocaleString("en-US")} calls answered.` }))));
   }
 
-  // ---------------------------------------------------------------- Figure 1: rho forest
+  // ---------------------------------------------------------------- Figure: the three correlations per benchmark (forest)
+  const PAIRS3 = [["r_MS", "r(M, S): meaning – simplicity"], ["r_ML", "r(M, L): meaning – length"], ["r_SL", "r(S, L): simplicity – length"]];
   figure(() => {
-    const st = [...E1.rho.studies].sort(by("rho", -1));
-    const P = E1.rho.pooled;
-    const rows = st.map((s) => ({ name: bName(s.label), rho: s.rho, lo: s.ci[0], hi: s.ci[1], n: s.n, w: s.weight_re }));
-    const pooled = { name: "Pooled (random effects)", rho: P.rho_re, lo: P.rho_re_ci[0], hi: P.rho_re_ci[1] };
-    const all = [...rows, pooled];
-    const node = $("c-f1"); const width = widthOf(node, 760);
-    const tip = (d) => `${d.name}\nρ = ${f2(d.rho)} ${ci(d.lo, d.hi)}` + (d.n ? `\nn = ${d.n.toLocaleString("en-US")}, weight ${pct(d.w)}` : "");
+    const POOL = "Pooled (random effects)";
+    const rows = [], pooled = [];
+    for (const [k, lab] of PAIRS3) {
+      for (const b of benches) {
+        const r = BENCH[b];
+        rows.push({ panel: lab, k, name: bName(b), v: r[k], lo: r[`${k}_lo`], hi: r[`${k}_hi`], n: r.n });
+      }
+      const P = F3.pooled[k];
+      pooled.push({ panel: lab, k, name: POOL, v: P.rho_re, lo: P.rho_re_ci[0], hi: P.rho_re_ci[1], I2: P.I2, Q: P.Q, df: P.df });
+    }
+    const names = [...benches.map(bName), POOL];
+    const node = $("c-f1"); const width = widthOf(node);
+    const narrow = width < 620;
+    const fk = narrow ? "fy" : "fx";
+    const tip = (d) => `${d.name}, ${d.panel}\n${f2(d.v)} ${ci(d.lo, d.hi)}` + (d.n ? `\nn = ${d.n.toLocaleString("en-US")}` : `\nI² = ${f2(d.I2)}, Q = ${Math.round(d.Q)} on ${d.df} df`);
     put("c-f1", plot({
-      width, height: 34 * all.length + 50, marginLeft: Math.min(190, width * 0.38), marginRight: 16,
-      x: { domain: [-0.6, 1], label: "ρ = r(human meaning, human simplicity) →", grid: true, tickFormat: (x) => f2(x, 1) },
-      y: { domain: all.map((d) => d.name), label: null },
-      r: { range: [4, 11] },
+      width, height: (narrow ? 3 : 1) * (24 * names.length + 30) + 40, marginLeft: Math.min(170, width * 0.36), marginRight: 12,
+      marginTop: narrow ? 28 : 30,
+      [fk]: { domain: PAIRS3.map((p) => p[1]), label: null, ...(narrow ? { axis: null } : {}) },
+      x: { domain: [-0.85, 0.95], grid: true, label: null, tickFormat: (x) => f2(x, 1), ticks: narrow ? 6 : 4 },
+      y: { domain: names, label: null },
       marks: [
+        narrow ? Plot.text(PAIRS3.map((p) => p[1]), { fy: (d) => d, text: (d) => d, frameAnchor: "top-left", dy: -20, fill: T.ink2, fontWeight: 600 }) : null,
         Plot.ruleX([0], { stroke: T.axis }),
-        Plot.ruleY(all, { y: "name", x1: "lo", x2: "hi", stroke: T.ink2, strokeWidth: 1.5 }),
-        Plot.dot(rows, { x: "rho", y: "name", r: "w", fill: T.s1, stroke: T.surface, strokeWidth: 2, tip: true, title: tip }),
-        Plot.dot([pooled], { x: "rho", y: "name", symbol: "diamond", r: 7, fill: T.ink, stroke: T.surface, strokeWidth: 2, tip: true, title: tip }),
+        Plot.ruleY([...rows, ...pooled], { y: "name", x1: "lo", x2: "hi", [fk]: "panel", stroke: T.ink2, strokeWidth: 1.5 }),
+        Plot.dot(rows, { x: "v", y: "name", [fk]: "panel", r: 5, fill: T.s1, stroke: T.surface, strokeWidth: 1.5, tip: true, title: tip }),
+        Plot.dot(pooled, { x: "v", y: "name", [fk]: "panel", r: 6.5, symbol: "diamond", fill: T.ink, stroke: T.surface, strokeWidth: 1.5, tip: true, title: tip }),
       ],
-    }), dataView(all, [{ key: "name", label: "Benchmark" }, { key: "rho", label: "ρ", num: true, fmt: f2 },
-      { key: "lo", label: "95% CI", num: true, fmt: (v, r) => ci(r.lo, r.hi) }, { key: "n", label: "n", num: true, fmt: (v) => (v ? v.toLocaleString("en-US") : "") }]));
-    $("cap-f1").textContent = `Pooled ρ = ${f2(P.rho_re)} ${ci(P.rho_re_ci[0], P.rho_re_ci[1])}; Q = ${Math.round(P.Q)} on ${P.df} df, I² = ${f2(P.I2)}, τ² = ${f2(P.tau2, 3)}.`;
+    }), dataView(benches.map((b) => ({ name: bName(b), ...BENCH[b] })), [{ key: "name", label: "Benchmark" }, { key: "n", label: "n", num: true, fmt: (v) => v.toLocaleString("en-US") },
+      ...PAIRS3.map(([k]) => ({ key: k, label: `${k.replace("r_", "r(").replace(/(.)(.)$/, "$1, $2")}) [95% CI]`, num: true, fmt: (v, r) => `${f2(v)} ${ci(r[`${k}_lo`], r[`${k}_hi`])}` }))]));
+    $("cap-f1").textContent = "Pooled (random effects): " + pooled.map((p) => `${p.panel.split(":")[0]} ${f2(p.v)} ${ci(p.lo, p.hi)}, I² = ${f2(p.I2)}`).join("; ") +
+      ". 95% CIs by cluster bootstrap over source sentences.";
   });
 
-  // ---------------------------------------------------------------- Figure 2: raw flips vs fingerprints
+  // ---------------------------------------------------------------- Figure (intro): raw flips vs fingerprints
   const s2 = { a: "simpda", b: "structural" };
   (function () {
     const box = $("ctl-f2");
@@ -237,28 +288,27 @@
   })();
   function renderF2() {
     const A = s2.a, B = s2.b;
-    legend("leg-f2", [{ label: `A: ${bName(A)} (ρ = ${f2(rhoOf[A])})`, color: T.s1 }, { label: `B: ${bName(B)} (ρ = ${f2(rhoOf[B])})`, color: T.s2 }]);
-    const get = (m, b) => fpObs.find((r) => r.metric === m && r.resource === b);
-    const ms = metricOrder(benches.length ? [...new Set(fpObs.map((r) => r.metric))].filter((m) => get(m, A) && get(m, B)) : []);
+    legend("leg-f2", [{ label: `A: ${bName(A)} (r(M, S) = ${f2(rhoOf[A])})`, color: T.s1 }, { label: `B: ${bName(B)} (r(M, S) = ${f2(rhoOf[B])})`, color: T.s2 }]);
+    const ms = allMetrics.filter((m) => fpGet(m, A) && fpGet(m, B));
     const P1 = "Raw correlation with simplicity", P2 = "Fingerprint weight βS";
     const long = [], links = [];
     for (const m of ms) {
-      const a = get(m, A), b = get(m, B);
+      const a = fpGet(m, A), b = fpGet(m, B);
       for (const [panel, k] of [[P1, "r_S"], [P2, "beta_S"]]) {
         for (const [which, r, col] of [["A", a, T.s1], ["B", b, T.s2]]) {
-          long.push({ metric: mName(m), panel, which, v: r[k], aligned: r.R2 >= ALIGNED_R2, col, bench: bName(r.resource), rM: r.r_M, rS: r.r_S, bM: r.beta_M, bS: r.beta_S, R: Math.sqrt(Math.max(0, r.R2)) });
+          long.push({ metric: mName(m), panel, which, v: r[k], aligned: r.R2 >= ALIGNED_R2, col, bench: bName(r.resource), r, R: Math.sqrt(Math.max(0, r.R2)) });
         }
         links.push({ metric: mName(m), panel, x1: a[k], x2: b[k] });
       }
     }
     const node = $("c-f2"); const width = widthOf(node);
     const narrow = width < 560;
-    const tip = (d) => `${d.metric} on ${d.bench}\nr(X, M) = ${f2(d.rM)}, r(X, S) = ${f2(d.rS)}\nβM = ${f2(d.bM)}, βS = ${f2(d.bS)}, R = ${f2(d.R)}` + (d.aligned ? "" : "\nnot aligned (R < 0.20)");
+    const tip = (d) => `${d.metric} on ${d.bench}\nr(X, M) = ${f2(d.r.r_M)}, r(X, S) = ${f2(d.r.r_S)}, r(X, L) = ${f2(d.r.r_L)}\nβM = ${f2(d.r.beta_M)}, βS = ${f2(d.r.beta_S)}, βL = ${f2(d.r.beta_L)}, R = ${f2(d.R)}` + (d.aligned ? "" : "\nnot aligned (R < 0.20)");
     put("c-f2", plot({
-      width, height: 22 * ms.length * (narrow ? 2 : 1) + 70, marginLeft: 118, marginRight: 12,
+      width, height: 22 * ms.length * (narrow ? 2 : 1) + 70, marginLeft: 132, marginRight: 12,
       fx: narrow ? undefined : { label: null, domain: [P1, P2] }, fy: narrow ? { label: null, domain: [P1, P2], axis: null } : undefined,
       marginTop: narrow ? 26 : undefined,
-      x: { domain: [-0.7, 1], grid: true, label: null, tickFormat: (x) => f2(x, 1) },
+      x: { domain: [-0.8, 1], grid: true, label: null, tickFormat: (x) => f2(x, 1) },
       y: { domain: ms.map(mName), label: null },
       marks: [
         Plot.ruleX([0], { stroke: T.axis }),
@@ -266,227 +316,278 @@
         Plot.ruleY(links, { y: "metric", x1: "x1", x2: "x2", [narrow ? "fy" : "fx"]: "panel", stroke: T.grid, strokeWidth: 2 }),
         Plot.dot(long, { x: "v", y: "metric", [narrow ? "fy" : "fx"]: "panel", r: 5, stroke: (d) => d.col, strokeWidth: 2, fill: (d) => (d.aligned ? d.col : T.surface), tip: true, title: tip }),
       ],
-    }), dataView(ms.map((m) => ({ m: mName(m), a1: get(m, A).r_S, b1: get(m, B).r_S, a2: get(m, A).beta_S, b2: get(m, B).beta_S })),
+    }), dataView(ms.map((m) => ({ m: mName(m), a1: fpGet(m, A).r_S, b1: fpGet(m, B).r_S, a2: fpGet(m, A).beta_S, b2: fpGet(m, B).beta_S })),
       [{ key: "m", label: "Metric" }, { key: "a1", label: "r_S A", num: true, fmt: f2 }, { key: "b1", label: "r_S B", num: true, fmt: f2 },
        { key: "a2", label: "β_S A", num: true, fmt: f2 }, { key: "b2", label: "β_S B", num: true, fmt: f2 }]));
   }
   figure(renderF2);
 
-  // ---------------------------------------------------------------- Figure 3: feasibility ellipse
-  const s3 = { bench: "structural", variant: "observed" };
+  // ---------------------------------------------------------------- Figure: feasibility region (projection on one plane)
+  const s3 = { bench: "structural", plane: "MS", variant: "observed" };
   (function () {
     const box = $("ctl-f3");
     select(box, "Benchmark", benchOptions, s3.bench, (v) => { s3.bench = v; renderF3(); });
+    seg(box, "Plane", [["MS", "Meaning × simplicity"], ["ML", "Meaning × length"], ["SL", "Simplicity × length"]], s3.plane, (v) => { s3.plane = v; renderF3(); });
     seg(box, "Correlations", [["observed", "Observed"], ["disattenuated", "Disattenuated"]], s3.variant, (v) => { s3.variant = v; renderF3(); });
   })();
   function renderF3() {
-    groupLegend("leg-f3");
-    const rows = E1.fingerprints.filter((r) => r.resource === s3.bench && r.variant === s3.variant);
+    groupLegend("leg-f3", judgeLegend());
+    const [a, b] = s3.plane.split("");
     const node = $("c-f3");
-    if (!rows.length) { put("c-f3", el("p", { class: "note", text: "No per-rater scores on this benchmark, so no disattenuated variant." })); return; }
-    const rho = rows[0].rho;
+    let pts, rho;
+    if (s3.variant === "disattenuated") {
+      if (s3.plane !== "MS") { put("c-f3", el("p", { class: "note", text: "Length is measured, not rated, so it has no rating noise to correct: the disattenuated view exists for the meaning × simplicity plane only." })); return; }
+      const rows = E1.fingerprints.filter((r) => r.resource === s3.bench && r.variant === "disattenuated");
+      if (!rows.length) { put("c-f3", el("p", { class: "note", text: "No per-rater scores on this benchmark, so no disattenuated variant." })); return; }
+      rho = rows[0].rho; pts = rows.map((r) => ({ metric: r.metric, x: r.r_M, y: r.r_S }));
+    } else {
+      rho = BENCH[s3.bench][pairKey(a, b)];
+      pts = FP.filter((r) => r.resource === s3.bench).map((r) => ({ metric: r.metric, x: r[`r_${a}`], y: r[`r_${b}`], r }));
+    }
+    pts = pts.map((p) => ({ ...p, name: mName(p.metric), g: groupOf(p.metric) }));
     const k = Math.sqrt(Math.max(0, 1 - rho * rho));
-    const ell = d3.range(0, 361, 3).map((t) => { const a = (t * Math.PI) / 180; return { x: Math.cos(a), y: rho * Math.cos(a) + k * Math.sin(a) }; });
+    const ell = d3.range(0, 361, 3).map((t) => { const q = (t * Math.PI) / 180; return { x: Math.cos(q), y: rho * Math.cos(q) + k * Math.sin(q) }; });
     const width = Math.min(widthOf(node, 560), 560);
-    const pts = rows.map((r) => ({ ...r, name: mName(r.metric), g: groupOf(r.metric) }));
+    const tip = (d) => `${d.name}\nr(X, ${a}) = ${f2(d.x)}, r(X, ${b}) = ${f2(d.y)}` + (d.r ? `\nβM = ${f2(d.r.beta_M)}, βS = ${f2(d.r.beta_S)}, βL = ${f2(d.r.beta_L)}` : "");
     put("c-f3", plot({
       width, height: width, marginLeft: 44,
-      x: { domain: [-1, 1], label: "r(X, human meaning) →", grid: true, tickFormat: (x) => f2(x, 1) },
-      y: { domain: [-1, 1], label: "↑ r(X, human simplicity)", grid: true, tickFormat: (x) => f2(x, 1) },
+      x: { domain: [-1, 1], label: `r(X, ${FACT_AXIS[a]}) →`, grid: true, tickFormat: (x) => f2(x, 1) },
+      y: { domain: [-1, 1], label: `↑ r(X, ${FACT_AXIS[b]})`, grid: true, tickFormat: (x) => f2(x, 1) },
       marks: [
         Plot.ruleX([0], { stroke: T.axis }), Plot.ruleY([0], { stroke: T.axis }),
         Plot.line(ell, { x: "x", y: "y", stroke: T.s1, strokeWidth: 1.5, fill: T.s1, fillOpacity: 0.06, curve: "linear-closed" }),
         Plot.line([{ x: -1, y: -rho }, { x: 1, y: rho }], { x: "x", y: "y", stroke: T.muted, strokeWidth: 1 }),
-        Plot.dot(pts, { x: "r_M", y: "r_S", r: 5, fill: (d) => gColor(d.g), stroke: T.surface, strokeWidth: 2, tip: true,
-          title: (d) => `${d.name}\nr(X, M) = ${f2(d.r_M)}, r(X, S) = ${f2(d.r_S)}\nβM = ${f2(d.beta_M)}, βS = ${f2(d.beta_S)}` }),
-        Plot.text([{ x: 0.98, y: 0.98 }], { x: "x", y: "y", text: () => `${bName(s3.bench)}, ρ = ${f2(rho)}`, textAnchor: "end", fill: T.ink, fontWeight: 600 }),
+        Plot.dot(pts.filter((d) => d.g !== "llm"), { x: "x", y: "y", r: 5, fill: (d) => gColor(d.g), stroke: T.surface, strokeWidth: 2, tip: true, title: tip }),
+        ...JUDGES.map((j) => Plot.dot(pts.filter((d) => judgeOf(d.metric) && judgeOf(d.metric).key === j.key), { x: "x", y: "y", r: 6.5, symbol: jSym(j.key), fill: T.ink, stroke: T.surface, strokeWidth: 1.5, tip: true, title: tip })),
+        Plot.text([{ x: 0.98, y: 0.98 }], { x: "x", y: "y", text: () => `${bName(s3.bench)}, r(${a}, ${b}) = ${f2(rho)}`, textAnchor: "end", fill: T.ink, fontWeight: 600 }),
       ],
-    }), dataView([...pts].sort(by("r_S", -1)), [{ key: "name", label: "Metric" }, { key: "r_M", label: "r(X, M)", num: true, fmt: f2 }, { key: "r_S", label: "r(X, S)", num: true, fmt: f2 }]));
+    }), dataView([...pts].sort(by("y", -1)), [{ key: "name", label: "Metric" }, { key: "x", label: `r(X, ${a})`, num: true, fmt: f2 }, { key: "y", label: `r(X, ${b})`, num: true, fmt: f2 }]));
   }
   figure(renderF3);
 
-  // ---------------------------------------------------------------- Figure 6: fingerprint map (data shared with Figures 4 and 5)
-  const s4 = { metric: "" };
+  // ---------------------------------------------------------------- shared: mean three-factor fingerprints
   function fpSummary(rows) {
     const out = {};
     for (const r of rows) {
       if (!(r.R2 >= ALIGNED_R2)) continue;
       (out[r.metric] = out[r.metric] || []).push(r);
     }
-    return Object.entries(out).map(([m, rs]) => ({
-      metric: m, name: mName(m), g: groupOf(m), k: rs.length,
-      bM: mean(rs.map((r) => r.beta_M)), bS: mean(rs.map((r) => r.beta_S)),
-      sdM: sd(rs.map((r) => r.beta_M)), sdS: sd(rs.map((r) => r.beta_S)), rows: rs,
-    }));
+    return Object.entries(out).map(([m, rs]) => {
+      const o = { metric: m, name: mName(m), short: jShort(m), g: groupOf(m), k: rs.length, rows: rs };
+      for (const f of "MSL") { const v = rs.map((r) => r[`beta_${f}`]); o[`b${f}`] = mean(v); o[`sd${f}`] = sd(v); }
+      o.b2S = mean(rs.map((r) => r.beta2_S)); o.b2M = mean(rs.map((r) => r.beta2_M)); o.sd2S = sd(rs.map((r) => r.beta2_S));
+      o.sdrS = sd(rs.map((r) => r.r_S));
+      return o;
+    });
   }
-  const fpMetrics = fpSummary(fpObs);
-  const fpJudge = fpSummary(E3.judge_fingerprints).map((d) => {
-    const j = judgeOf(d.metric);
-    return { ...d, key: j.key, dim: j.dim, name: `${JNAME[j.key]}, ${j.dim === "S" ? "simplicity" : "meaning"} prompt`,
-      short: `${JSHORT[j.key] || JNAME[j.key]} (${j.dim})`, g: "llm" };
-  });
-  // ---------------------------------------------------------------- Figure 4 (explainer): anatomy of a fingerprint
+  const fpMean = fpSummary(FP);
+
+  // ---------------------------------------------------------------- Figure (method): anatomy of a fingerprint
   const s4x = { metric: "bertscore", bench: "simpda" };
   (function () {
     const box = $("ctl-f4x");
-    const ms = metricOrder([...new Set(fpObs.map((r) => r.metric))]);
-    select(box, "Metric", ms.map((m) => [m, mName(m)]), s4x.metric, (v) => { s4x.metric = v; renderF4x(); });
+    select(box, "Metric", allMetrics.map((m) => [m, mName(m)]), s4x.metric, (v) => { s4x.metric = v; renderF4x(); });
     select(box, "Benchmark", benchOptions, s4x.bench, (v) => { s4x.bench = v; renderF4x(); });
   })();
-  function pathDiagram(node, rho, bM, bS, name, R) {
-    const W = Math.min(widthOf(node, 440), 440), H = 250;
+  function pathDiagram(node, b, beta, name, R) {
+    const W = Math.min(widthOf(node, 460), 460), H = 300;
     const svg = d3.create("svg").attr("width", W).attr("height", H).attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img")
-      .attr("aria-label", `Path diagram: rho ${f2(rho)}, weight on meaning ${f2(bM)}, weight on simplicity ${f2(bS)}`)
+      .attr("aria-label", `Path diagram: r(M,S) ${f2(b.r_MS)}, r(M,L) ${f2(b.r_ML)}, r(S,L) ${f2(b.r_SL)}; weights on meaning ${f2(beta[0])}, simplicity ${f2(beta[1])}, length ${f2(beta[2])}`)
       .style("font-family", FONT).style("font-size", "13px");
-    const col = (b) => (b >= 0 ? T.pos : T.neg);
+    const col = (v) => (v >= 0 ? T.pos : T.neg);
     const defs = svg.append("defs");
-    for (const [id, c] of [["ah-ink", T.ink2]]) {
-      defs.append("marker").attr("id", id).attr("viewBox", "0 0 10 10").attr("refX", 8).attr("refY", 5).attr("markerUnits", "userSpaceOnUse")
-        .attr("markerWidth", 12).attr("markerHeight", 12).attr("orient", "auto-start-reverse").append("path").attr("d", "M0,0L10,5L0,10z").attr("fill", c);
-    }
+    defs.append("marker").attr("id", "ah-ink").attr("viewBox", "0 0 10 10").attr("refX", 8).attr("refY", 5).attr("markerUnits", "userSpaceOnUse")
+      .attr("markerWidth", 10).attr("markerHeight", 10).attr("orient", "auto-start-reverse").append("path").attr("d", "M0,0L10,5L0,10z").attr("fill", T.ink2);
     const nodeBox = (x, y, w, label, sub) => {
       const g = svg.append("g").attr("transform", `translate(${x},${y})`);
       g.append("rect").attr("x", -w / 2).attr("y", -20).attr("width", w).attr("height", 40).attr("rx", 8).attr("fill", T.surface).attr("stroke", T.axis);
       g.append("text").attr("text-anchor", "middle").attr("dy", sub ? -2 : 4).attr("fill", T.ink).attr("font-weight", 600).text(label);
       if (sub) g.append("text").attr("text-anchor", "middle").attr("dy", 13).attr("fill", T.ink2).attr("font-size", 11).text(sub);
     };
-    const xL = 70, xR = W - 72, yM = 42, yS = 208, yX = 125;
-    // rho: the benchmark's correlation between the two ratings
-    svg.append("path").attr("d", `M ${xL - 40} ${yM + 22} C ${xL - 75} ${yM + 70}, ${xL - 75} ${yS - 70}, ${xL - 40} ${yS - 22}`)
-      .attr("fill", "none").attr("stroke", T.ink2).attr("stroke-width", 1.5).attr("marker-start", "url(#ah-ink)").attr("marker-end", "url(#ah-ink)");
-    svg.append("text").attr("x", xL - 22).attr("y", yX - 6).attr("fill", T.ink).attr("font-weight", 600).text(`ρ = ${sg(rho)}`);
-    svg.append("text").attr("x", xL - 22).attr("y", yX + 10).attr("fill", T.ink2).attr("font-size", 11).text("the benchmark");
-    // direct weights
-    const arrow = (y0, b, lab, id) => {
-      const x0 = xL + 52, x1 = xR - 66, y1 = yX + (y0 < yX ? -10 : 10);
-      const sw = 1.5 + 10 * Math.min(1, Math.abs(b)), head = Math.max(11, 2.4 * sw);
-      defs.append("marker").attr("id", id).attr("viewBox", "0 0 10 10").attr("refX", 8).attr("refY", 5).attr("markerUnits", "userSpaceOnUse")
-        .attr("markerWidth", head).attr("markerHeight", head).attr("orient", "auto").append("path").attr("d", "M0,0L10,5L0,10z").attr("fill", col(b));
-      const len = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / len, uy = (y1 - y0) / len;
-      svg.append("line").attr("x1", x0).attr("y1", y0).attr("x2", x1 - ux * head * 0.6).attr("y2", y1 - uy * head * 0.6).attr("stroke", col(b))
-        .attr("stroke-width", sw).attr("stroke-opacity", 0.85).attr("marker-end", `url(#${id})`);
-      // label beside the line's first third, on the outer side (away from the other arrow)
-      const nx = y0 < yX ? uy : -uy, ny = y0 < yX ? -ux : ux, off = sw / 2 + 12;
-      const px = x0 + (x1 - x0) * 0.42 + nx * off, py = y0 + (y1 - y0) * 0.42 + ny * off;
-      svg.append("text").attr("x", px).attr("y", py + (y0 < yX ? 0 : 10)).attr("text-anchor", "start").attr("fill", T.ink).attr("font-weight", 600).text(lab);
+    const xL = 128, xR = W - 60, Y = { M: 40, S: 150, L: 260 }, yX = 150;
+    // correlations between the three factors: arcs on the left
+    const arc = (y0, y1, depth, lab) => {
+      const x0 = xL - 50;
+      svg.append("path").attr("d", `M ${x0} ${y0 + 10} C ${x0 - depth} ${y0 + 30}, ${x0 - depth} ${y1 - 30}, ${x0} ${y1 - 10}`)
+        .attr("fill", "none").attr("stroke", T.ink2).attr("stroke-width", 1.3).attr("marker-start", "url(#ah-ink)").attr("marker-end", "url(#ah-ink)");
+      svg.append("text").attr("x", x0 - depth * 0.75 - 6).attr("y", (y0 + y1) / 2 + 4).attr("text-anchor", "end").attr("fill", T.ink).attr("font-size", 12).attr("font-weight", 600).text(lab);
     };
-    arrow(yM, bM, `βM = ${sg(bM)}`, "ah-m");
-    arrow(yS, bS, `βS = ${sg(bS)}`, "ah-s");
-    nodeBox(xL, yM, 104, "Meaning (M)", "human rating");
-    nodeBox(xL, yS, 104, "Simplicity (S)", "human rating");
-    nodeBox(xR, yX, 128, name.length > 16 ? name.slice(0, 15) + "…" : name, `R = ${f2(R)}`);
+    arc(Y.M, Y.S, 26, sg(b.r_MS)); arc(Y.S, Y.L, 26, sg(b.r_SL));
+    svg.append("text").attr("x", 4).attr("y", H - 6).attr("fill", T.ink2).attr("font-size", 11.5).text(`r(M, L) = ${sg(b.r_ML)}`);
+    // direct weights
+    const arrow = (f, v, i) => {
+      const xa = xL + 50, xb = xR - 56, y0 = Y[f], y1 = yX + (i - 1) * 12;
+      const sw = 1.5 + 10 * Math.min(1, Math.abs(v)), head = Math.max(11, 2.4 * sw), id = `ah-${f}`;
+      defs.append("marker").attr("id", id).attr("viewBox", "0 0 10 10").attr("refX", 8).attr("refY", 5).attr("markerUnits", "userSpaceOnUse")
+        .attr("markerWidth", head).attr("markerHeight", head).attr("orient", "auto").append("path").attr("d", "M0,0L10,5L0,10z").attr("fill", col(v));
+      const len = Math.hypot(xb - xa, y1 - y0), ux = (xb - xa) / len, uy = (y1 - y0) / len;
+      svg.append("line").attr("x1", xa).attr("y1", y0).attr("x2", xb - ux * head * 0.6).attr("y2", y1 - uy * head * 0.6).attr("stroke", col(v))
+        .attr("stroke-width", sw).attr("stroke-opacity", 0.85).attr("marker-end", `url(#${id})`);
+      const py = f === "M" ? y0 - sw / 2 - 7 : f === "S" ? Math.max(y0 + sw / 2 + 16, yX + 36) : y0 + sw / 2 + 16;
+      svg.append("text").attr("x", xa + 2).attr("y", py).attr("fill", T.ink).attr("font-weight", 600)
+        .attr("stroke", T.surface).attr("stroke-width", 4).attr("paint-order", "stroke").text(`β${f} = ${sg(v)}`);
+    };
+    ["M", "S", "L"].forEach((f, i) => arrow(f, beta[i], i));
+    nodeBox(xL, Y.M, 100, "Meaning (M)", "human rating");
+    nodeBox(xL, Y.S, 100, "Simplicity (S)", "human rating");
+    nodeBox(xL, Y.L, 100, "Length (L)", "compr. ratio");
+    nodeBox(xR, yX, 112, name.length > 14 ? name.slice(0, 13) + "…" : name, `R = ${f2(R)}`);
     return svg.node();
   }
   function renderF4x() {
-    const r = fpObs.find((d) => d.metric === s4x.metric && d.resource === s4x.bench);
+    const r = fpGet(s4x.metric, s4x.bench);
     if (!r) {
       put("c-f4x-diagram", el("p", { class: "note", text: `${mName(s4x.metric)} has no scores on ${bName(s4x.bench)}.` }));
       $("c-f4x-steps").replaceChildren(); $("c-f4x-bars").replaceChildren(); $("cap-f4x").textContent = "";
       return;
     }
-    const name = mName(r.metric), rho = r.rho, rM = r.r_M, rS = r.r_S, bM = r.beta_M, bS = r.beta_S;
+    const b = BENCH[s4x.bench], name = mName(r.metric);
+    const beta = [r.beta_M, r.beta_S, r.beta_L], c = [r.r_M, r.r_S, r.r_L];
     const R = Math.sqrt(Math.max(0, r.R2)), aligned = r.R2 >= ALIGNED_R2;
-    put("c-f4x-diagram", pathDiagram($("c-f4x-diagram"), rho, bM, bS, name, R));
+    put("c-f4x-diagram", pathDiagram($("c-f4x-diagram"), b, beta, name, R));
     const li = (head, calc) => el("li", {}, el("span", { text: head }), calc ? el("span", { class: "calc", text: calc }) : null);
     $("c-f4x-steps").replaceChildren(el("ol", {},
-      li(`The benchmark: ρ = r(M, S) = ${sg(rho)}`),
-      li(`The metric's raw correlations: r(X, M) = ${sg(rM)}, r(X, S) = ${sg(rS)}`),
-      li(`Weight on meaning: βM = (rM − ρ·rS) / (1 − ρ²)`, `= (${f2(rM)} − ${f2(rho)} × ${f2(rS)}) / (1 − ${f2(rho)}²) = ${sg(bM)}`),
-      li(`Weight on simplicity: βS = (rS − ρ·rM) / (1 − ρ²)`, `= (${f2(rS)} − ${f2(rho)} × ${f2(rM)}) / (1 − ${f2(rho)}²) = ${sg(bS)}`),
-      li(`Fit: R = √(βM·rM + βS·rS) = ${f2(R)}`, aligned ? "aligned (R ≥ 0.20): the fingerprint is interpreted" : "not aligned (R < 0.20): direction not interpreted")),
+      li(`The benchmark: r(M, S) = ${sg(b.r_MS)}, r(M, L) = ${sg(b.r_ML)}, r(S, L) = ${sg(b.r_SL)}`),
+      li(`The metric's raw correlations: r(X, M) = ${sg(r.r_M)}, r(X, S) = ${sg(r.r_S)}, r(X, L) = ${sg(r.r_L)}`),
+      li("Solve Σβ = c, with Σ the benchmark's 3 × 3 correlation matrix and c the metric's raw correlations",
+        `βM = ${sg(r.beta_M)}, βS = ${sg(r.beta_S)}, βL = ${sg(r.beta_L)}`),
+      li(`Fit: R = √(βM·rM + βS·rS + βL·rL) = ${f2(R)}`, aligned ? "aligned (R ≥ 0.20): the fingerprint is interpreted" : "not aligned (R < 0.20): direction not interpreted"),
+      li(`Two factors only (length left out): βM = ${sg(r.beta2_M)}, βS = ${sg(r.beta2_S)}`)),
       el("p", { class: "note", text: "Computed at full precision; the displayed inputs are rounded." }));
-    const P1 = "direct path (the metric)", P2 = "through the other rating (ρ × other weight)";
-    legend("leg-f4x", [{ label: P1, color: T.s1, kind: "bar" }, { label: P2, color: T.s2, kind: "bar" }, { label: "raw correlation", color: T.ink, kind: "line" }]);
-    const rowS = `r(X, S) = ${sg(rS)}`, rowM = `r(X, M) = ${sg(rM)}`;
-    const parts = [
-      { row: rowS, part: P1, v: bS, c: T.s1 }, { row: rowS, part: P2, v: rho * bM, c: T.s2 },
-      { row: rowM, part: P1, v: bM, c: T.s1 }, { row: rowM, part: P2, v: rho * bS, c: T.s2 },
-    ];
-    const tot = [{ row: rowS, v: rS }, { row: rowM, v: rM }];
+    const SRC = [["direct", "direct (the metric)", T.s1], ["M", "through meaning", T.s2], ["S", "through simplicity", T.s3], ["L", "through length", T.muted]];
+    legend("leg-f4x", [...SRC.map((s) => ({ label: s[1], color: s[2], kind: "bar" })), { label: "raw correlation", color: T.ink, kind: "line" }]);
+    const S3 = sig3(b), F = ["M", "S", "L"];
+    const parts = [], tot = [];
+    F.forEach((f, i) => {
+      const row = `r(X, ${f}) = ${sg(c[i])}`;
+      tot.push({ row, v: c[i] });
+      F.forEach((g, j) => {
+        const v = i === j ? beta[j] : S3[i][j] * beta[j];
+        const s = SRC.find((x) => x[0] === (i === j ? "direct" : g));
+        parts.push({ row, part: s[1], v, c: s[2] });
+      });
+    });
     const node = $("c-f4x-bars"); const width = Math.min(widthOf(node, 760), 760);
     put("c-f4x-bars", plot({
-      width, height: 120, marginLeft: 118, marginRight: 20,
-      x: { domain: [-1.2, 1.2], label: "contribution to the raw correlation", grid: true, tickFormat: (x) => sg(x, 1) },
-      y: { domain: [rowS, rowM], label: null },
+      width, height: 160, marginLeft: 118, marginRight: 20,
+      x: { domain: [-1.3, 1.3], label: "contribution to the raw correlation", grid: true, tickFormat: (x) => sg(x, 1) },
+      y: { domain: tot.map((t) => t.row), label: null },
       marks: [
-        Plot.barX(parts, Plot.stackX({ x: "v", y: "row", fill: (d) => d.c, insetTop: 8, insetBottom: 8, rx: 3, tip: true,
-          title: (d) => `${d.part}\n${sg(d.v)}` })),
+        Plot.barX(parts, Plot.stackX({ x: "v", y: "row", fill: (d) => d.c, insetTop: 8, insetBottom: 8, rx: 3, tip: true, title: (d) => `${d.part}\n${sg(d.v)}` })),
         Plot.ruleX([0], { stroke: T.ink2 }),
         Plot.tickX(tot, { x: "v", y: "row", stroke: T.ink, strokeWidth: 2.5 }),
       ],
     }));
-    $("cap-f4x").textContent = `Of ${name}'s correlation with simplicity on ${bName(s4x.bench)} (${sg(rS)}), ${sg(bS)} is direct and ${sg(rho * bM)} arrives through meaning; ` +
-      `of its correlation with meaning (${sg(rM)}), ${sg(bM)} is direct and ${sg(rho * bS)} arrives through simplicity.` +
-      (aligned ? "" : " R < 0.20: the metric barely relates to the two ratings here, so its fingerprint is not interpreted.");
+    $("cap-f4x").textContent = `Of ${name}'s correlation with simplicity on ${bName(s4x.bench)} (${sg(r.r_S)}), ${sg(r.beta_S)} is direct, ` +
+      `${sg(b.r_MS * r.beta_M)} arrives through meaning and ${sg(b.r_SL * r.beta_L)} through length.` +
+      (aligned ? "" : " R < 0.20: the metric barely relates to the three factors here, so its fingerprint is not interpreted.");
   }
   figure(renderF4x);
 
-  // ---------------------------------------------------------------- Figure 5 (explainer): playground
-  const s5x = { bM: 0.6, bS: 0.0 };
+  // ---------------------------------------------------------------- Figure (method): one fingerprint, nine benchmarks
+  const s5x = { bM: 0.6, bS: 0.0, bL: 0.0 };
   const PROFILES = [
-    ["meaning", "Profile: meaning only", 0.6, 0.0], ["simplicity", "Profile: simplicity only", 0.0, 0.55], ["both", "Profile: both", 0.3, 0.45],
-    ["drop", "Profile: simpler by dropping content", -0.4, 0.4], ["copy", "Profile: copies the source", 0.55, -0.4],
+    ["meaning", "Profile: meaning only", 0.6, 0.0, 0.0], ["simplicity", "Profile: simplicity only", 0.0, 0.55, 0.0], ["both", "Profile: both", 0.3, 0.45, 0.0],
+    ["drop", "Profile: simpler by dropping content", -0.4, 0.4, 0.0], ["copy", "Profile: copies the source", 0.55, -0.3, 0.2], ["length", "Profile: length", 0.0, 0.0, 0.9],
   ];
   const sliders = {};
   (function () {
     const box = $("ctl-f5x");
-    for (const [k, lab] of [["bM", "βM, weight on meaning"], ["bS", "βS, weight on simplicity"]]) {
+    for (const [k, lab] of [["bM", "βM, meaning"], ["bS", "βS, simplicity"], ["bL", "βL, length"]]) {
       const inp = el("input", { type: "range", min: "-1", max: "1", step: "0.01", value: String(s5x[k]), "aria-label": lab });
       const val = el("span", { class: "slider-val", text: sg(s5x[k]) });
       inp.addEventListener("input", () => { s5x[k] = Number(inp.value); val.textContent = sg(s5x[k]); renderF5x(); });
       sliders[k] = { inp, val };
       box.append(el("label", {}, document.createTextNode(lab), inp, val));
     }
-    const opts = [["", "Load…"], ...PROFILES.map((p) => [p[0], p[1]]),
-      ...metricOrder(fpMetrics.map((d) => d.metric)).map((m) => [`m:${m}`, `${mName(m)} (mean fingerprint)`])];
+    const opts = [["", "Load…"], ...PROFILES.map((p) => [p[0], p[1]]), ...metricOrder(fpMean.map((d) => d.metric)).map((m) => [`m:${m}`, `${mName(m)} (mean fingerprint)`])];
     select(box, "", opts, "", (v) => {
-      let bM, bS;
+      let vals;
       const p = PROFILES.find((q) => q[0] === v);
-      if (p) { bM = p[2]; bS = p[3]; } else if (v.startsWith("m:")) { const d = fpMetrics.find((q) => q.metric === v.slice(2)); bM = d.bM; bS = d.bS; } else return;
-      s5x.bM = Math.round(bM * 100) / 100; s5x.bS = Math.round(bS * 100) / 100;
-      for (const k of ["bM", "bS"]) { sliders[k].inp.value = String(s5x[k]); sliders[k].val.textContent = sg(s5x[k]); }
+      if (p) vals = p.slice(2); else if (v.startsWith("m:")) { const d = fpMean.find((q) => q.metric === v.slice(2)); vals = [d.bM, d.bS, d.bL]; } else return;
+      ["bM", "bS", "bL"].forEach((k, i) => { s5x[k] = Math.round(vals[i] * 100) / 100; sliders[k].inp.value = String(s5x[k]); sliders[k].val.textContent = sg(s5x[k]); });
       renderF5x();
     });
   })();
   function renderF5x() {
-    const { bM, bS } = s5x;
-    legend("leg-f5x", [{ label: "r(X, S), correlation with human simplicity", color: T.s1, kind: "line" }, { label: "r(X, M), correlation with human meaning", color: T.s2, kind: "line" }]);
-    const grid = d3.range(-0.95, 0.951, 0.01).map((rho) => ({ rho, rS: bS + rho * bM, rM: bM + rho * bS }));
-    const R2 = (rho) => bM * bM + bS * bS + 2 * rho * bM * bS;
-    // impossible values of rho: R^2 > 1 (R^2 is linear in rho)
-    let bad = null;
-    if (bM * bS !== 0) {
-      const t = (1 - bM * bM - bS * bS) / (2 * bM * bS);
-      if (bM * bS > 0 && t < 0.95) bad = [Math.max(-0.95, t), 0.95];
-      if (bM * bS < 0 && t > -0.95) bad = [-0.95, Math.min(0.95, t)];
-    } else if (bM * bM + bS * bS > 1) bad = [-0.95, 0.95];
-    const pts = E1.rho.studies.map((s) => ({ name: bName(s.label), rho: s.rho, rS: bS + s.rho * bM, rM: bM + s.rho * bS, ok: R2(s.rho) <= 1 }));
+    const beta = [s5x.bM, s5x.bS, s5x.bL];
+    const SER = [["S", "r(X, S), with human simplicity", T.s1], ["M", "r(X, M), with human meaning", T.s2], ["L", "r(X, L), with length", T.s3]];
+    legend("leg-f5x", [...SER.map((s) => ({ label: s[1], color: s[2] })), { label: "impossible on this benchmark (R > 1)", color: T.muted, hollow: true }]);
+    const pts = [];
+    for (const b of benches) {
+      const S3 = sig3(BENCH[b]), c = matVec(S3, beta), R2 = dot(beta, c);
+      SER.forEach(([f, lab, col]) => pts.push({ bench: b, name: bName(b), f, lab, col, v: c["MSL".indexOf(f)], ok: R2 <= 1 + 1e-9, R2 }));
+    }
     const node = $("c-f5x"); const width = Math.min(widthOf(node, 760), 760);
-    const tip = (d) => `${d.name} (ρ = ${f2(d.rho)})\nr(X, S) = ${sg(d.rS)}\nr(X, M) = ${sg(d.rM)}` + (d.ok ? "" : "\nimpossible here (R > 1)");
-    const ends = pts.filter((d) => d.name === bName("structural") || d.name === bName("simpda"));
+    const tip = (d) => `${d.name} (r(M, S) = ${f2(rhoOf[d.bench])})\n${d.lab.split(",")[0]} = ${sg(d.v)}` + (d.ok ? "" : "\nimpossible here (R > 1)");
     put("c-f5x", plot({
-      width, height: 330, marginLeft: 44, marginRight: 20,
-      x: { domain: [-0.95, 0.95], label: "ρ = r(M, S) of a benchmark →", grid: true, tickFormat: (x) => sg(x, 1) },
-      y: { domain: [-1, 1], label: "↑ raw correlation the benchmark would report", grid: true, tickFormat: (x) => sg(x, 1) },
+      width, height: 34 * benches.length + 60, marginLeft: Math.min(170, width * 0.34), marginRight: 16,
+      x: { domain: [-1, 1], label: "raw correlation the benchmark would report →", grid: true, tickFormat: (x) => sg(x, 1) },
+      y: { domain: benches.map(bName), label: null },
       marks: [
-        bad ? Plot.rectX([0], { x1: bad[0], x2: bad[1], fill: T.wash }) : null,
-        Plot.ruleY([0], { stroke: T.axis }),
-        Plot.line(grid, { x: "rho", y: "rS", stroke: T.s1, strokeWidth: 2 }),
-        Plot.line(grid, { x: "rho", y: "rM", stroke: T.s2, strokeWidth: 2 }),
-        Plot.dot(pts, { x: "rho", y: "rM", r: 4.5, fill: T.s2, stroke: T.surface, strokeWidth: 2, tip: true, title: tip }),
-        Plot.dot(pts, { x: "rho", y: "rS", r: 4.5, fill: T.s1, stroke: T.surface, strokeWidth: 2, tip: true, title: tip }),
-        Plot.text(ends, { x: "rho", y: "rS", text: "name", dy: -12, fill: T.ink, fontSize: 11 }),
+        Plot.ruleX([0], { stroke: T.axis }),
+        ...SER.map(([f, , col], i) => Plot.dot(pts.filter((d) => d.f === f), { x: "v", y: "name", dy: (i - 1) * 7, r: 5, fill: (d) => (d.ok ? col : T.surface), stroke: (d) => (d.ok ? T.surface : col), strokeWidth: 1.5, tip: true, title: tip })),
       ],
     }));
-    const rs = pts.map((d) => d.rS), lo = pts[rs.indexOf(Math.min(...rs))], hi = pts[rs.indexOf(Math.max(...rs))];
-    $("cap-f5x").textContent = `With βM = ${sg(bM)} and βS = ${sg(bS)}, the metric's correlation with simplicity would range from ${sg(lo.rS)} on ${lo.name} ` +
-      `to ${sg(hi.rS)} on ${hi.name}, although nothing about the metric changes.` + (bad ? " The shaded values of ρ cannot occur with this fingerprint: no metric can explain more than all of the human signal." : "");
+    const rs = pts.filter((d) => d.f === "S"), lo = rs.reduce((a, b) => (b.v < a.v ? b : a)), hi = rs.reduce((a, b) => (b.v > a.v ? b : a));
+    const bad = [...new Set(pts.filter((d) => !d.ok).map((d) => d.name))];
+    $("cap-f5x").textContent = `With βM = ${sg(beta[0])}, βS = ${sg(beta[1])} and βL = ${sg(beta[2])}, the metric's correlation with simplicity would range from ${sg(lo.v)} on ${lo.name} ` +
+      `to ${sg(hi.v)} on ${hi.name}, although nothing about the metric changes.` + (bad.length ? ` This fingerprint is impossible on ${bad.join(", ")}: no metric can explain more than all of the variance.` : "");
   }
   figure(renderF5x);
 
+  // ---------------------------------------------------------------- Figure: metric rankings per benchmark (heatmap)
+  const sRank = { crit: "S", by: "raw" };
   (function () {
-    const opts = [["", "none"], ...metricOrder(fpMetrics.map((d) => d.metric)).map((m) => [m, mName(m)]), ...fpJudge.map((d) => [d.metric, d.name])];
-    select($("ctl-f4"), "Show benchmarks for", opts, s4.metric, (v) => { s4.metric = v; renderF4(); });
+    const box = $("ctl-frank");
+    seg(box, "Human rating", [["S", "Simplicity"], ["M", "Meaning"]], sRank.crit, (v) => { sRank.crit = v; renderRank(); });
+    seg(box, "Rank by", [["raw", "Raw correlation"], ["beta", "Fingerprint weight"]], sRank.by, (v) => { sRank.by = v; renderRank(); });
+  })();
+  function renderRank() {
+    const col = sRank.by === "raw" ? `r_${sRank.crit}` : `beta_${sRank.crit}`;
+    const cells = [];
+    for (const b of benches) {
+      const rows = FP.filter((r) => r.resource === b && r[col] != null).sort(by(col, -1));
+      rows.forEach((r, i) => cells.push({ metric: r.metric, bench: b, rank: i + 1, n: rows.length, pr: rows.length > 1 ? i / (rows.length - 1) : 0, v: r[col] }));
+    }
+    const mr = d3.rollups(cells, (v) => mean(v.map((c) => c.pr)), (c) => c.metric).sort((a, b) => a[1] - b[1]);
+    const order = mr.map((e) => mName(e[0]));
+    const node = $("c-frank"); const width = widthOf(node);
+    const dark = T.surface === "#1a1a19";
+    const range = dark ? ["#86b6ef", "#1f2a37"] : ["#104281", "#eef4fc"];
+    const scale = d3.scaleLinear().domain([0, 1]).range(range);
+    const lum = (c) => { const x = d3.rgb(c); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(x.r) + 0.7152 * f(x.g) + 0.0722 * f(x.b); };
+    const ink = (pr) => (lum(scale(pr)) > 0.35 ? "#0b0b0b" : "#ffffff");
+    const data = cells.map((c) => ({ ...c, name: mName(c.metric), bs: bShort(c.bench) }));
+    const narrow = width < 640;
+    put("c-frank", plot({
+      width, height: 19 * order.length + 120, marginLeft: 132, marginTop: 84, marginRight: 30,
+      x: { domain: benches.map(bShort), label: null, axis: "top", tickRotate: narrow ? -55 : -35 },
+      y: { domain: order, label: null },
+      color: { type: "linear", domain: [0, 1], range },
+      marks: [
+        Plot.cell(data, { x: "bs", y: "name", fill: "pr", inset: 0.8, rx: 2, tip: true,
+          title: (d) => `${d.name} on ${bName(d.bench)}\nrank ${d.rank} of ${d.n} by ${sRank.by === "raw" ? "raw r" : "β"} = ${f2(d.v)}` }),
+        width >= 520 ? Plot.text(data, { x: "bs", y: "name", text: "rank", fill: (d) => ink(d.pr), fontSize: 10 }) : null,
+      ],
+    }), dataView(order.map((n, i) => ({ name: n, mean: 1 + mr[i][1] * 100 })), [{ key: "name", label: "Metric" },
+      { key: "mean", label: "mean percentile rank (1 = top)", num: true, fmt: (v) => Math.round(v) }]));
+    const A = F3.rank_agreement.filter((r) => r.criterion === sRank.crit);
+    const tau = mean(A.map((r) => (sRank.by === "raw" ? r.tau_raw : r.tau_beta)).filter((x) => x != null));
+    const top = benches.map((b) => cells.find((c) => c.bench === b && c.rank === 1)).filter(Boolean);
+    const winners = [...new Set(top.map((c) => mName(c.metric)))];
+    $("cap-frank").textContent = `Ranking by ${sRank.by === "raw" ? "raw correlation" : "fingerprint weight"} with human ${FACT[sRank.crit]}: mean Kendall τ between two benchmarks' rankings = ${f2(tau)} ` +
+      `over ${A.length} benchmark pairs; ${winners.length} different measures come first on the nine benchmarks (${winners.join(", ")}). Rows sorted by mean rank; ` +
+      "reference-based metrics are missing where a benchmark has no references, so ranks are out of the measures available there.";
+  }
+  figure(renderRank);
+
+  // ---------------------------------------------------------------- Figure: fingerprint map
+  const s4 = { metric: "", plane: "MS" };
+  (function () {
+    const box = $("ctl-f4");
+    seg(box, "Plane", [["MS", "βM × βS"], ["LS", "βL × βS"], ["ML", "βM × βL"]], s4.plane, (v) => { s4.plane = v; renderF4(); });
+    select(box, "Show benchmarks for", [["", "none"], ...metricOrder(fpMean.map((d) => d.metric)).map((m) => [m, mName(m)])], s4.metric, (v) => { s4.metric = v; renderF4(); });
   })();
   const REGIONS = [
     { x: 1.03, y: 0.04, t: "meaning only", a: "end" }, { x: 0.22, y: 0.95, t: "simplicity only", a: "middle" },
@@ -494,84 +595,142 @@
     { x: 1.03, y: -0.46, t: "copies the source", a: "end" },
   ];
   function renderF4() {
-    groupLegend("leg-f4", judgeLegend(" (exploratory)"));
+    groupLegend("leg-f4", judgeLegend());
+    const [a, b] = s4.plane.split("");
     const node = $("c-f4"); const width = Math.min(widthOf(node, 640), 640);
-    const sel = [...fpMetrics, ...fpJudge].find((d) => d.metric === s4.metric);
-    const selPts = sel ? sel.rows.map((r) => ({ ...r, bench: bName(r.resource) })) : [];
-    const all = [...fpMetrics, ...fpJudge];
-    const tip = (d) => `${d.name}\nmean βM = ${f2(d.bM)} (SD ${f2(d.sdM)}), mean βS = ${f2(d.bS)} (SD ${f2(d.sdS)})\naligned on ${d.k} benchmark${d.k === 1 ? "" : "s"}`;
+    const sel = fpMean.find((d) => d.metric === s4.metric);
+    const selPts = sel ? sel.rows.map((r) => ({ ...r, bench: bShort(r.resource) })) : [];
+    const all = fpMean;
+    const tip = (d) => `${d.name}\nmean βM = ${f2(d.bM)} (SD ${f2(d.sdM)}), βS = ${f2(d.bS)} (SD ${f2(d.sdS)}), βL = ${f2(d.bL)} (SD ${f2(d.sdL)})\naligned on ${d.k} benchmark${d.k === 1 ? "" : "s"}`;
+    const dom = { M: [-0.55, 1.05], S: [-0.5, 1.0], L: [-1.0, 0.7] };
+    const opa = (d) => (sel && d !== sel ? 0.25 : 1);
     put("c-f4", plot({
       width, height: Math.round(width * 0.85), marginLeft: 44,
-      x: { domain: [-0.5, 1.05], label: "βM, weight on meaning →", grid: true, tickFormat: (x) => f2(x, 1) },
-      y: { domain: [-0.5, 1.0], label: "↑ βS, weight on simplicity", grid: true, tickFormat: (x) => f2(x, 1) },
+      x: { domain: dom[a], label: `β${a}, weight on ${FACT[a]} →`, grid: true, tickFormat: (x) => f2(x, 1) },
+      y: { domain: dom[b], label: `↑ β${b}, weight on ${FACT[b]}`, grid: true, tickFormat: (x) => f2(x, 1) },
       marks: [
         Plot.ruleX([0], { stroke: T.axis }), Plot.ruleY([0], { stroke: T.axis }),
-        ...["start", "middle", "end"].map((a) => Plot.text(REGIONS.filter((d) => d.a === a), { x: "x", y: "y", text: "t", textAnchor: a, fill: T.muted, fontStyle: "italic", fontSize: 11 })),
-        Plot.ruleY(all, { clip: true, y: "bS", x1: (d) => d.bM - d.sdM, x2: (d) => d.bM + d.sdM, stroke: (d) => (d.g === "llm" ? T.ink : gColor(d.g)), strokeOpacity: sel ? 0.25 : 0.6 }),
-        Plot.ruleX(all, { clip: true, x: "bM", y1: (d) => d.bS - d.sdS, y2: (d) => d.bS + d.sdS, stroke: (d) => (d.g === "llm" ? T.ink : gColor(d.g)), strokeOpacity: sel ? 0.25 : 0.6 }),
-        Plot.dot(fpMetrics, { x: "bM", y: "bS", r: 5.5, fill: (d) => gColor(d.g), stroke: T.surface, strokeWidth: 2, fillOpacity: (d) => (sel && d !== sel ? 0.3 : 1), tip: true, title: tip }),
-        ...JUDGES.map((j) => Plot.dot(fpJudge.filter((d) => d.key === j.key), { x: "bM", y: "bS", r: 7, symbol: jSym(j.key), fill: T.ink, stroke: T.surface, strokeWidth: 2, fillOpacity: (d) => (sel && d !== sel ? 0.3 : 1), tip: true, title: tip })),
-        ...JUDGES.map((j, i) => Plot.text(fpJudge.filter((d) => d.key === j.key), { x: "bM", y: "bS", text: "short", dx: i ? -10 : 10, textAnchor: i ? "end" : "start", fill: T.ink, stroke: T.surface, strokeWidth: 4, fontWeight: 600, fontSize: 11 })),
-        Plot.dot(selPts, { x: "beta_M", y: "beta_S", r: 4.5, stroke: sel ? (sel.g === "llm" ? T.ink : gColor(sel.g)) : T.ink, strokeWidth: 2, fill: T.surface, tip: true,
-          title: (d) => `${sel ? sel.name : ""} on ${d.bench}\nβM = ${f2(d.beta_M)}, βS = ${f2(d.beta_S)}` }),
-        Plot.text(selPts, { x: "beta_M", y: "beta_S", text: "bench", dy: -10, fill: T.ink2, fontSize: 11 }),
+        ...(s4.plane === "MS" ? ["start", "middle", "end"].map((q) => Plot.text(REGIONS.filter((d) => d.a === q), { x: "x", y: "y", text: "t", textAnchor: q, fill: T.muted, fontStyle: "italic", fontSize: 11 })) : []),
+        Plot.ruleY(all, { clip: true, y: `b${b}`, x1: (d) => d[`b${a}`] - d[`sd${a}`], x2: (d) => d[`b${a}`] + d[`sd${a}`], stroke: (d) => gColor(d.g), strokeOpacity: sel ? 0.2 : 0.5 }),
+        Plot.ruleX(all, { clip: true, x: `b${a}`, y1: (d) => d[`b${b}`] - d[`sd${b}`], y2: (d) => d[`b${b}`] + d[`sd${b}`], stroke: (d) => gColor(d.g), strokeOpacity: sel ? 0.2 : 0.5 }),
+        Plot.dot(all.filter((d) => d.g !== "llm"), { x: `b${a}`, y: `b${b}`, r: 5.5, fill: (d) => gColor(d.g), stroke: T.surface, strokeWidth: 2, fillOpacity: opa, tip: true, title: tip }),
+        ...JUDGES.map((j) => Plot.dot(all.filter((d) => judgeOf(d.metric) && judgeOf(d.metric).key === j.key), { x: `b${a}`, y: `b${b}`, r: 7, symbol: jSym(j.key), fill: T.ink, stroke: T.surface, strokeWidth: 1.5, fillOpacity: opa, tip: true, title: tip })),
+        Plot.text(all.filter((d) => d.g === "llm" && judgeOf(d.metric).dim !== "overall"), { x: `b${a}`, y: `b${b}`, text: "short", dx: 9, textAnchor: "start", fill: T.ink, stroke: T.surface, strokeWidth: 3, fontSize: 10.5, fontWeight: 600, fillOpacity: opa }),
+        Plot.dot(selPts, { x: `beta_${a}`, y: `beta_${b}`, r: 4.5, stroke: sel ? gColor(sel.g) : T.ink, strokeWidth: 2, fill: T.surface, tip: true,
+          title: (d) => `${sel ? sel.name : ""} on ${d.bench}\nβM = ${f2(d.beta_M)}, βS = ${f2(d.beta_S)}, βL = ${f2(d.beta_L)}` }),
+        Plot.text(selPts, { x: `beta_${a}`, y: `beta_${b}`, text: "bench", dy: -10, fill: T.ink2, fontSize: 11 }),
       ],
     }), dataView([...all].sort(by("bS", -1)), [{ key: "name", label: "Measure" }, { key: "bM", label: "mean βM", num: true, fmt: f2 }, { key: "bS", label: "mean βS", num: true, fmt: f2 },
-      { key: "sdS", label: "SD βS", num: true, fmt: f2 }, { key: "k", label: "benchmarks", num: true }]));
+      { key: "bL", label: "mean βL", num: true, fmt: f2 }, { key: "sdS", label: "SD βS", num: true, fmt: f2 }, { key: "sdL", label: "SD βL", num: true, fmt: f2 }, { key: "k", label: "benchmarks", num: true }]));
     $("cap-f4").textContent = sel
-      ? `${sel.name}: aligned on ${sel.k} benchmarks; SD of βS across them = ${f2(sel.sdS)} (stability bar: ≤ 0.15).`
-      : "Similarity metrics sit near the meaning axis; learned simplicity metrics weigh simplicity with almost no meaning; readability proxies weigh simplicity and, slightly, against meaning (compression ratio is their mirror image: a high ratio means a longer output that keeps meaning). The judge points are exploratory (closed-form fingerprints, no CIs).";
+      ? `${sel.name}: aligned on ${sel.k} benchmarks; SD across them of βM ${f2(sel.sdM)}, βS ${f2(sel.sdS)}, βL ${f2(sel.sdL)} (stability bar: ≤ 0.15).`
+      : "Means over the benchmarks where each measure is aligned (R ≥ 0.20); whiskers = ±1 SD across benchmarks. Judge labels: M = meaning question, S = simplicity question (the overall question is unlabelled).";
   }
   figure(renderF4);
 
-  // ---------------------------------------------------------------- Figure 5: H8
-  figure(() => {
-    const g = E1.h8_gaps.map((r) => ({ ...r, pair: `${bName(r.resource_i)} – ${bName(r.resource_j)}` }));
-    const S = E1.h8_summary;
+  // ---------------------------------------------------------------- Figure: ranking agreement, raw vs fingerprint
+  const s5 = { crit: "S" };
+  seg($("ctl-f5"), "Human rating", [["S", "Simplicity"], ["M", "Meaning"]], s5.crit, (v) => { s5.crit = v; renderF5(); });
+  function renderF5() {
+    const g = F3.rank_agreement.filter((r) => r.criterion === s5.crit && r.tau_raw != null).map((r) => ({ ...r, pair: `${bName(r.resource_i)} – ${bName(r.resource_j)}` }));
+    const mg = mean(g.map((r) => r.gap));
     const node = $("c-f5"); const width = Math.min(widthOf(node, 760), 760);
     const key = g.find((r) => [r.resource_i, r.resource_j].sort().join() === ["simpda", "structural"].sort().join());
     put("c-f5", plot({
       width, height: 340, marginLeft: 48, marginRight: 20,
-      x: { label: "|ρi − ρj|, how differently the two benchmarks' annotators relate M and S →", grid: true, tickFormat: (x) => f2(x, 1) },
-      y: { label: "↑ τ gain (ranking by βS vs raw rS)", grid: true, tickFormat: (x) => sg(x, 1) },
+      x: { label: "distance between the two benchmarks' (M, S, L) correlations →", grid: true, tickFormat: (x) => f2(x, 1) },
+      y: { label: `↑ τ gain (ranking by β${s5.crit} vs raw r${s5.crit})`, grid: true, tickFormat: (x) => sg(x, 1) },
       marks: [
         Plot.ruleY([0], { stroke: T.axis }),
-        Plot.ruleY([S.mean_gap], { stroke: T.muted }),
-        Plot.text([S.mean_gap], { y: (d) => d, x: 0.02, text: () => `mean gain ${sg(S.mean_gap)}`, textAnchor: "start", dy: -7, fill: T.ink2 }),
-        Plot.dot(g, { x: "abs_drho", y: "gap", r: 5, fill: T.s1, stroke: T.surface, strokeWidth: 2, tip: true,
-          title: (d) => `${d.pair}\nτ raw = ${f2(d.tau_raw)} → τ fingerprint = ${f2(d.tau_beta)} (gain ${sg(d.gap)})\n|Δρ| = ${f2(d.abs_drho)}, ${d.n_metrics} metrics` }),
-        key ? Plot.text([key], { x: "abs_drho", y: "gap", text: () => "Simplicity-DA – Structural", dy: -12, textAnchor: "end", fill: T.ink, fontWeight: 600 }) : null,
+        Plot.ruleY([mg], { stroke: T.muted }),
+        Plot.text([mg], { y: (d) => d, x: 0.02, frameAnchor: "left", text: () => `mean gain ${sg(mg)}`, textAnchor: "start", dy: -7, fill: T.ink2 }),
+        Plot.dot(g, { x: "distance", y: "gap", r: 5, fill: T.s1, stroke: T.surface, strokeWidth: 2, tip: true,
+          title: (d) => `${d.pair}\nτ raw = ${f2(d.tau_raw)} → τ fingerprint = ${f2(d.tau_beta)} (gain ${sg(d.gap)})\ndistance ${f2(d.distance)}, |Δr(M, S)| = ${f2(d.abs_dMS)}, ${d.n_metrics} measures` }),
+        key ? Plot.text([key], { x: "distance", y: "gap", text: () => "Simplicity-DA – Structural", dy: -12, textAnchor: "end", fill: T.ink, fontWeight: 600 }) : null,
       ],
     }), dataView([...g].sort(by("gap", -1)), [{ key: "pair", label: "Pair" }, { key: "tau_raw", label: "τ raw", num: true, fmt: f2 }, { key: "tau_beta", label: "τ fingerprint", num: true, fmt: f2 },
-      { key: "gap", label: "gain", num: true, fmt: sg }, { key: "abs_drho", label: "|Δρ|", num: true, fmt: f2 }]));
-    $("cap-f5").textContent = `Mean gain ${sg(S.mean_gap)} over ${S.n_pairs} pairs (pre-registered bar: ≥ 0.20); Spearman(gain, |Δρ|) = ${f2(S.spearman_gap_drho)}.` +
+      { key: "gap", label: "gain", num: true, fmt: sg }, { key: "distance", label: "distance", num: true, fmt: f2 }, { key: "n_metrics", label: "measures", num: true }]));
+    $("cap-f5").textContent = `${FACT[s5.crit][0].toUpperCase() + FACT[s5.crit].slice(1)}: mean τ ${f2(mean(g.map((r) => r.tau_raw)))} by raw correlation, ${f2(mean(g.map((r) => r.tau_beta)))} by fingerprint ` +
+      `(gain ${sg(mg)} over ${g.length} pairs); Spearman(gain, distance) = ${f2(spearman(g.map((r) => r.gap), g.map((r) => r.distance)))}.` +
       (key ? ` Simplicity-DA vs Structural Simplicity: τ = ${f2(key.tau_raw)} by raw correlation, ${f2(key.tau_beta)} by fingerprint.` : "");
-  });
+  }
+  figure(renderF5);
 
-  // ---------------------------------------------------------------- Figure 6: transfer
-  const LBL6 = { structural: [-9, 4, "end"], simpda: [0, 15, "middle"], asset_ratings: [0, -11, "middle"], qats2016: [9, 4, "start"], llm_era: [9, 4, "start"] };
+  // ---------------------------------------------------------------- Figure: transfer to an unseen benchmark
+  const LBL6 = { structural: [-8, 0, "end"], simpda_2022: [-6, -9, "end"], simplikert_2022: [6, -9, "start"], qats2016: [8, 4, "start"],
+    scialom21_human: [8, 4, "start"], scialom21_system: [8, 4, "start"], llm_era: [8, 4, "start"] };
   figure(() => {
-    const rows = E1.transfer.per_held_out.map((r) => ({ ...r, name: bName(r.held_out) }));
+    const T3 = F3.transfer.three_factor, T2 = F3.transfer.two_factor;
+    const dist = (b) => {                                      // distance of b's correlations from the mean of the others
+      const o = benches.filter((x) => x !== b);
+      return Math.sqrt(["r_MS", "r_ML", "r_SL"].reduce((s, k) => s + (BENCH[b][k] - mean(o.map((x) => BENCH[x][k]))) ** 2, 0));
+    };
+    const rows = [];
+    for (const [lab, TT, fill] of [["three factors", T3, true], ["two factors", T2, false]]) {
+      for (const r of TT.per_held_out) rows.push({ ...r, model: lab, fill, name: bName(r.held_out), d: dist(r.held_out), gain: 1 - r.mae_fp / r.mae_naive });
+    }
+    legend("leg-f6", [{ label: "fingerprint on (M, S, L)", color: T.s1 }, { label: "fingerprint on (M, S) only", color: T.s1, hollow: true }]);
     const node = $("c-f6"); const width = Math.min(widthOf(node, 760), 760);
-    const tr = E1.transfer.fp2d;
     put("c-f6", plot({
       width, height: 320, marginLeft: 48, marginRight: 24,
-      x: { label: "|ρ of held-out benchmark − mean ρ of the others| →", grid: true, tickFormat: (x) => f2(x, 1) },
+      x: { label: "distance of the held-out benchmark's correlations from the others' mean →", grid: true, tickFormat: (x) => f2(x, 1) },
       y: { label: "↑ error reduction vs naive", grid: true, tickFormat: (x) => pct(x) },
       marks: [
         Plot.ruleY([0], { stroke: T.axis }),
-        Plot.ruleY([0.4], { stroke: T.muted }),
-        Plot.text([0.4], { y: (d) => d, x: 0.01, text: () => "pre-registered target (overall)", textAnchor: "start", dy: -7, fill: T.ink2 }),
-        Plot.ruleY([tr.reduction], { stroke: T.s1, strokeOpacity: 0.5 }),
-        Plot.text([tr.reduction], { y: (d) => d, x: 0.01, text: () => `achieved overall: ${pct(tr.reduction)}`, textAnchor: "start", dy: 12, fill: T.ink2 }),
-        Plot.dot(rows, { x: "rho_distance", y: "gain", r: 5.5, fill: T.s1, stroke: T.surface, strokeWidth: 2, tip: true,
-          title: (d) => `${d.name} held out (ρ = ${f2(d.rho)})\nerror: fingerprint ${f2(d.mae_fp, 3)} vs naive ${f2(d.mae_naive, 3)}\nreduction ${pct(d.gain)}` }),
-        ...rows.filter((d) => LBL6[d.held_out]).map((d) => Plot.text([d], { x: "rho_distance", y: "gain", text: "name",
-          dx: LBL6[d.held_out][0], dy: LBL6[d.held_out][1], textAnchor: LBL6[d.held_out][2], fill: T.ink, fontSize: 11 })),
+        Plot.ruleY([T3.reduction], { stroke: T.s1, strokeOpacity: 0.6 }),
+        Plot.text([T3.reduction], { y: (d) => d, frameAnchor: "left", text: () => `(M, S, L) overall ${pct(T3.reduction)}`, textAnchor: "start", dy: -7, fill: T.ink2 }),
+        Plot.ruleY([T2.reduction], { stroke: T.s1, strokeOpacity: 0.35, strokeDasharray: "4 3" }),
+        Plot.text([T2.reduction], { y: (d) => d, frameAnchor: "left", text: () => `(M, S) overall ${pct(T2.reduction)}`, textAnchor: "start", dy: 12, fill: T.ink2 }),
+        Plot.ruleX(benches.map((b) => ({ d: dist(b), y1: rows.find((r) => r.held_out === b && r.fill)?.gain, y2: rows.find((r) => r.held_out === b && !r.fill)?.gain })), { x: "d", y1: "y1", y2: "y2", stroke: T.grid, strokeWidth: 2 }),
+        Plot.dot(rows, { x: "d", y: "gain", r: 5.5, fill: (d) => (d.fill ? T.s1 : T.surface), stroke: (d) => (d.fill ? T.surface : T.s1), strokeWidth: 2, tip: true,
+          title: (d) => `${d.name} held out, ${d.model}\nerror: fingerprint ${f2(d.mae_fp, 3)} vs naive ${f2(d.mae_naive, 3)}\nreduction ${pct(d.gain)}` }),
+        ...rows.filter((r) => r.fill).map((r) => { const o = LBL6[r.held_out] || [0, -11, "middle"];
+          return Plot.text([r], { x: "d", y: "gain", text: (d) => bShort(d.held_out), dx: o[0], dy: o[1], textAnchor: o[2], fill: T.ink, fontSize: 10.5 }); }),
       ],
-    }), dataView([...rows].sort(by("gain", -1)), [{ key: "name", label: "Held out" }, { key: "rho", label: "ρ", num: true, fmt: f2 }, { key: "rho_distance", label: "distance", num: true, fmt: f2 },
+    }), dataView(rows, [{ key: "name", label: "Held out" }, { key: "model", label: "Fingerprint" }, { key: "d", label: "distance", num: true, fmt: f2 },
       { key: "mae_fp", label: "MAE fingerprint", num: true, fmt: (v) => f2(v, 3) }, { key: "mae_naive", label: "MAE naive", num: true, fmt: (v) => f2(v, 3) }, { key: "gain", label: "reduction", num: true, fmt: pct }]));
+    $("cap-f6").textContent = `Three factors: error ${f2(T3.mae_fp, 3)} against ${f2(T3.mae_naive, 3)} naive (−${pct(T3.reduction)}), fingerprint better for ${T3.metrics_fp_better} of ${T3.n_metrics} measures, ` +
+      `predicting r with meaning, simplicity and length. Two factors on the same measures: −${pct(T2.reduction)} (${T2.metrics_fp_better} of ${T2.n_metrics}). ` +
+      "The pre-registered two-factor test (H2, 19 metrics, judges not included) reached −24% against a 40% target (Appendix A).";
   });
+
+  // ---------------------------------------------------------------- Figure: fingerprints on the contrast set
+  const sCon = { view: "design" };
+  seg($("ctl-fcon"), "Against", [["design", "The design (no annotator)"], ["annotator", "The annotator's ratings"]], sCon.view, (v) => { sCon.view = v; renderCon(); });
+  function renderCon() {
+    groupLegend("leg-fcon", [...judgeLegend(), { label: "mean over the natural benchmarks", color: T.muted, kind: "ring" }]);
+    const rows = F3.contrast.filter((r) => r.view === sCon.view);
+    const nat = Object.fromEntries(fpMean.map((d) => [d.metric, d]));
+    const PAN = [["M", "βM, meaning"], ["S", "βS, simplicity"], ["L", "βL, length"]];
+    const long = [];
+    for (const r of rows) for (const [f, p] of PAN) long.push({ metric: r.metric, name: mName(r.metric), g: groupOf(r.metric), panel: p, v: r[`beta_${f}`], nat: nat[r.metric] ? nat[r.metric][`b${f}`] : null, r });
+    const order = metricOrder(rows.map((r) => r.metric)).map(mName);
+    const node = $("c-fcon"); const width = widthOf(node);
+    const narrow = width < 620;
+    const fk = narrow ? "fy" : "fx";
+    const tip = (d) => `${d.name}, ${d.panel}\ncontrast set: ${f2(d.v)}` + (d.nat != null ? `, natural mean ${f2(d.nat)}` : "") + `\nR = ${f2(Math.sqrt(Math.max(0, d.r.R2)))}, n = ${d.r.n}`;
+    put("c-fcon", plot({
+      width, height: (narrow ? 3 : 1) * (20 * order.length + 20) + 50, marginLeft: 132, marginRight: 10, marginTop: narrow ? 26 : 30,
+      [fk]: { domain: PAN.map((p) => p[1]), label: null, ...(narrow ? { axis: null } : {}) },
+      x: { domain: [-0.9, 1], grid: true, label: null, tickFormat: (x) => f2(x, 1), ticks: 5 },
+      y: { domain: order, label: null },
+      marks: [
+        narrow ? Plot.text(PAN.map((p) => p[1]), { fy: (d) => d, text: (d) => d, frameAnchor: "top-left", dy: -18, fill: T.ink2, fontWeight: 600 }) : null,
+        Plot.ruleX([0], { stroke: T.axis }),
+        Plot.ruleY(long.filter((d) => d.nat != null), { y: "name", x1: "nat", x2: "v", [fk]: "panel", stroke: T.grid, strokeWidth: 2 }),
+        Plot.dot(long.filter((d) => d.nat != null), { x: "nat", y: "name", [fk]: "panel", r: 4, stroke: T.muted, strokeWidth: 1.5, fill: T.surface }),
+        Plot.dot(long.filter((d) => d.g !== "llm"), { x: "v", y: "name", [fk]: "panel", r: 5, fill: (d) => gColor(d.g), stroke: T.surface, strokeWidth: 1.5, tip: true, title: tip }),
+        ...JUDGES.map((j) => Plot.dot(long.filter((d) => judgeOf(d.metric) && judgeOf(d.metric).key === j.key), { x: "v", y: "name", [fk]: "panel", r: 6.5, symbol: jSym(j.key), fill: T.ink, stroke: T.surface, strokeWidth: 1.5, tip: true, title: tip })),
+      ],
+    }), dataView(rows.map((r) => ({ ...r, name: mName(r.metric) })), [{ key: "name", label: "Measure" }, { key: "beta_M", label: "βM", num: true, fmt: f2 },
+      { key: "beta_S", label: "βS", num: true, fmt: f2 }, { key: "beta_L", label: "βL", num: true, fmt: f2 }, { key: "R2", label: "R", num: true, fmt: (v) => f2(Math.sqrt(Math.max(0, v))) }, { key: "n", label: "n", num: true }]));
+    const r0 = rows[0] || {};
+    $("cap-fcon").textContent = (sCon.view === "design"
+      ? `Against the design: M = meaning kept (1) or lost (0), S = designed simplicity (−1, 0, +1), L = measured compression ratio, on the ${r0.n} factorial items. `
+      : "Against the annotator: one annotator's meaning and simplicity ratings and the measured compression ratio (pilot, exploratory). ") +
+      `Correlations between the three factors here: r(M, S) = ${f2(r0.r_MS)}, r(M, L) = ${f2(r0.r_ML)}, r(S, L) = ${f2(r0.r_SL)}.`;
+  }
+  figure(renderCon);
 
   // ---------------------------------------------------------------- Figure 7: length
   figure(() => {
@@ -990,34 +1149,41 @@
     });
   }
 
-  // ---------------------------------------------------------------- fingerprint calculator (§6)
+  // ---------------------------------------------------------------- fingerprint calculator (§6), three factors
   (function () {
     const ctl = $("ctl-fcalc"), out = $("c-fcalc");
     if (!ctl || !out) return;
-    const st = { rM: 0.75, rS: 0.56, rho: 0.74 };
+    const st = { rM: 0.75, rS: 0.56, rL: 0.43, rMS: 0.74, rML: 0.45, rSL: 0.08 };
     const box = {};
     let note = "";
     const clamp = (v) => Math.max(-0.99, Math.min(0.99, v));
-    const num = (key, label) => {
+    const num = (key, label, grp) => {
       const i = el("input", { type: "number", min: "-0.99", max: "0.99", step: "0.01", value: st[key].toFixed(2), class: "num-in", "aria-label": label });
       i.addEventListener("input", () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { st[key] = clamp(v); note = ""; render(); } });
       box[key] = i;
-      ctl.append(el("label", {}, document.createTextNode(label), i));
+      grp.append(el("label", {}, document.createTextNode(label), i));
     };
-    num("rM", "r(X, M)"); num("rS", "r(X, S)"); num("rho", "ρ = r(M, S)");
+    const g1 = el("div", { class: "calc-row" }, el("span", { class: "calc-head", text: "The metric" }));
+    const g2 = el("div", { class: "calc-row" }, el("span", { class: "calc-head", text: "The benchmark" }));
+    const g3 = el("div", { class: "calc-row" });
+    ctl.append(g1, g2, g3);
+    num("rM", "r(X, M)", g1); num("rS", "r(X, S)", g1); num("rL", "r(X, L)", g1);
+    num("rMS", "r(M, S)", g2); num("rML", "r(M, L)", g2); num("rSL", "r(S, L)", g2);
     const pick = { metric: "", bench: "" };
+    const set = (k, v) => { st[k] = v; box[k].value = v.toFixed(2); };
     const load = () => {
-      if (!pick.metric || !pick.bench) return;
-      const r = fpObs.find((x) => x.metric === pick.metric && x.resource === pick.bench);
+      if (!pick.bench) return;
+      const b = BENCH[pick.bench];
+      set("rMS", b.r_MS); set("rML", b.r_ML); set("rSL", b.r_SL);
+      if (!pick.metric) { note = `Loaded the correlations of ${bName(pick.bench)}.`; render(); return; }
+      const r = fpGet(pick.metric, pick.bench);
       if (!r) { note = `${mName(pick.metric)} has no scores on ${bName(pick.bench)}.`; render(); return; }
-      st.rM = r.r_M; st.rS = r.r_S; st.rho = r.rho;
-      for (const k of ["rM", "rS", "rho"]) box[k].value = st[k].toFixed(2);
+      set("rM", r.r_M); set("rS", r.r_S); set("rL", r.r_L);
       note = `Loaded: ${mName(pick.metric)} on ${bName(pick.bench)} (n = ${Number(r.n).toLocaleString("en-US")}).`;
       render();
     };
-    const ms = metricOrder([...new Set(fpObs.map((r) => r.metric))]);
-    select(ctl, "Load metric", [["", "choose…"], ...ms.map((m) => [m, mName(m)])], "", (v) => { pick.metric = v; load(); });
-    select(ctl, "on", [["", "choose…"], ...benchOptions], "", (v) => { pick.bench = v; load(); });
+    select(g3, "Load metric", [["", "choose…"], ...allMetrics.map((m) => [m, mName(m)])], "", (v) => { pick.metric = v; load(); });
+    select(g3, "on", [["", "choose…"], ...benchOptions], "", (v) => { pick.bench = v; load(); });
     const T0 = 0.15;
     const PROFILE = {
       "1,0": "Meaning only: rewards keeping the content, whatever the difficulty.",
@@ -1025,32 +1191,38 @@
       "1,1": "Both: rewards a good simplification, simpler and faithful.",
       "-1,1": "Simpler by dropping content: rewards outputs that got simpler by losing information.",
       "1,-1": "Copies the source: rewards staying close to the source, faithful but no simpler.",
-      "0,0": "Neither weight reaches 0.15: aligned, but with no clear direction on either dimension.",
+      "0,0": "Neither βM nor βS reaches 0.15.",
       "-1,0": "Outside the five profiles: rewards losing meaning.",
       "0,-1": "Outside the five profiles: rewards harder text.",
       "-1,-1": "Outside the five profiles: rewards losing meaning and harder text.",
     };
     const sgn = (b) => (b >= T0 ? 1 : b <= -T0 ? -1 : 0);
     function render() {
-      const { rM, rS, rho } = st;
-      const d = 1 - rho * rho;
-      const bM = (rM - rho * rS) / d, bS = (rS - rho * rM) / d;
-      const R2 = bM * rM + bS * rS;
-      const feasible = R2 <= 1 + 1e-9;
-      const R = Math.sqrt(Math.max(0, R2));
-      const prof = !feasible ? "–" : R < 0.2 ? "Not aligned (R < 0.20): the metric barely relates to either rating, so the direction of its fingerprint means little."
-        : PROFILE[`${sgn(bM)},${sgn(bS)}`];
+      const S = [[1, st.rMS, st.rML], [st.rMS, 1, st.rSL], [st.rML, st.rSL, 1]], c = [st.rM, st.rS, st.rL];
+      const det = S[0][0] * (S[1][1] * S[2][2] - S[1][2] * S[2][1]) - S[0][1] * (S[1][0] * S[2][2] - S[1][2] * S[2][0]) + S[0][2] * (S[1][0] * S[2][1] - S[1][1] * S[2][0]);
+      const kids = [];
+      if (note) kids.push(el("p", { class: "note", text: note }));
+      const beta = det > 1e-9 ? solve(S, c) : null;
+      if (!beta) {
+        kids.push(el("p", { class: "calc-warn", text: "The benchmark's three correlations cannot occur together (their correlation matrix is not positive definite), so no fingerprint exists." }));
+        out.replaceChildren(...kids); return;
+      }
+      const [bM, bS, bL] = beta, R2 = dot(beta, c), feasible = R2 <= 1 + 1e-9, R = Math.sqrt(Math.max(0, R2));
+      const two = (() => { const d = 1 - st.rMS ** 2; return [(st.rM - st.rMS * st.rS) / d, (st.rS - st.rMS * st.rM) / d]; })();
+      const len = sgn(bL) === 1 ? " It also rewards longer outputs (βL ≥ 0.15)." : sgn(bL) === -1 ? " It also rewards shorter outputs (βL ≤ −0.15)." : "";
+      const prof = !feasible ? "–" : R < 0.2 ? "Not aligned (R < 0.20): the metric barely relates to the three factors, so the direction of its fingerprint means little."
+        : PROFILE[`${sgn(bM)},${sgn(bS)}`] + len;
       const row = (k, v, sub) => [el("dt", { text: k }), el("dd", {}, el("span", { class: "v", text: v }), sub ? el("span", { class: "sub", text: sub }) : null)];
-      const dl = el("dl", { class: "calc-grid" },
-        ...row("Weight on meaning, β_M", f2(bM), "(r_M − ρ r_S) / (1 − ρ²)"),
-        ...row("Weight on simplicity, β_S", f2(bS), "(r_S − ρ r_M) / (1 − ρ²)"),
-        ...row("Alignment, R", feasible ? f2(R) : "–", feasible ? `R² = β_M r_M + β_S r_S = ${f2(R2)}` : ""),
+      kids.push(el("dl", { class: "calc-grid" },
+        ...row("Weight on meaning, β_M", f2(bM)),
+        ...row("Weight on simplicity, β_S", f2(bS)),
+        ...row("Weight on length, β_L", f2(bL), "β = Σ⁻¹c, Σ = the benchmark's 3 × 3 correlation matrix"),
+        ...row("Alignment, R", feasible ? f2(R) : "–", feasible ? `R² = β_M r_M + β_S r_S + β_L r_L = ${f2(R2)}` : ""),
         ...row("Profile", prof),
-        ...row("r(X, S) split", `${f2(rS)} = ${f2(bS)} direct ${sg(rho * bM)} through meaning`),
-        ...row("r(X, M) split", `${f2(rM)} = ${f2(bM)} direct ${sg(rho * bS)} through simplicity`));
-      const kids = [dl];
-      if (!feasible) kids.unshift(el("p", { class: "calc-warn", text: `These three correlations cannot occur together: R² = ${f2(R2)} > 1, so the correlation matrix of X, M and S is not positive semi-definite. On a benchmark with this ρ, no metric has these correlations.` }));
-      if (note) kids.unshift(el("p", { class: "note", text: note }));
+        ...row("r(X, S) split", `${f2(st.rS)} = ${f2(bS)} direct ${sg(st.rMS * bM)} through meaning ${sg(st.rSL * bL)} through length`),
+        ...row("r(X, M) split", `${f2(st.rM)} = ${f2(bM)} direct ${sg(st.rMS * bS)} through simplicity ${sg(st.rML * bL)} through length`),
+        ...row("Without length", `β_M = ${f2(two[0])}, β_S = ${f2(two[1])}`, "the two-factor fingerprint, for comparison")));
+      if (!feasible) kids.unshift(el("p", { class: "calc-warn", text: `These correlations cannot occur together: R² = ${f2(R2)} > 1, so the correlation matrix of X, M, S and L is not positive semi-definite.` }));
       out.replaceChildren(...kids);
     }
     render();

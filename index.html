@@ -31,23 +31,25 @@
 <div class="prose">
 <div class="banner" role="note">
   <b>Reading this draft.</b> This is a paper in preparation, written as a paper, with interactive figures: hover or tap marks for values,
-  and open "Data" under a figure for its table. Every number is computed from the project's result files. The analyses of the nine
-  benchmarks are final and pre-registered. The contrast-set results come from a <b>pilot rated by one annotator</b> and will change when the
+  and open "Data" under a figure for its table. Every number is computed from the project's result files. The pre-registered analyses of the nine
+  benchmarks are final; the three-factor fingerprints and the judges-as-metrics view extend them and are exploratory. The contrast-set results come from a <b>pilot rated by one annotator</b> and will change when the
   three-annotator set is in. What is still to be done is listed in the <a href="#draft-notes">Draft notes</a> after the appendix.
 </div>
 
 <h2 id="abstract">Abstract</h2>
 <p class="lead">Text-simplification metrics are validated by correlating them with human ratings of meaning preservation and simplicity.
-We show that the outcome of this validation depends on the benchmark as much as on the metric. A meta-analysis of nine public benchmarks
-finds that the human correlation between meaning and simplicity ranges from −0.37 to +0.74 (I² = 0.99), so a metric that tracks only
-meaning appears to reward simplicity on one benchmark and to penalise it on another. We describe each metric by its <em>fingerprint</em>,
-the weights it puts on meaning and on simplicity once that correlation is removed. Fingerprints need only three correlations, are stable
-across benchmarks for most metrics, and rank metrics far more consistently than raw correlations (Kendall τ gain 0.28). Output length is a
-second confound, and how strongly it is tied to simplicity is itself a property of the benchmark. A factorial contrast set, in which meaning,
-simplicity and length vary independently, separates the three: in a pilot, readability formulas and learned simplicity metrics track
-simplicity cleanly, length ratios carry none of the designed simplicity, and only two metrics track meaning. Two open LLM judges are the
-strongest meaning measures we tested; for simplicity they match the best metric only under a carefully worded prompt, and, like every
-automatic measure we tested, they treat shorter as simpler. We turn these results into a checklist for evaluating simplification metrics.</p>
+We show that the outcome depends on the benchmark as much as on the metric. Across nine public benchmarks, the correlation between the
+human meaning and simplicity ratings ranges from −0.37 to +0.74, and the correlation between simplicity and output length from −0.71 to
++0.19 (I² ≥ 0.98 for both); only the link between meaning and length is consistently positive. Which metric looks best for simplicity
+therefore changes from benchmark to benchmark: seven different measures come first on the nine, and on one benchmark the top "simplicity
+metric" is a pure length ratio. We describe each metric, and each LLM judge, by its <em>fingerprint</em>: its weights on meaning,
+simplicity and length once the correlations among the three are removed, computed in closed form from six correlations. Ranked by
+fingerprint, simplicity measures agree across benchmarks far more than ranked by raw correlation (Kendall τ 0.70 against 0.46), and a
+metric's fingerprint predicts its correlations on an unseen benchmark with a third less error than its average correlations do. A factorial
+contrast set, in which the three factors vary independently, separates them by design: in a pilot, every automatic simplicity measure,
+readability formulas, learned metrics and two open LLM judges alike, scores shorter outputs as simpler. The judges are the strongest meaning
+measures we tested; for simplicity they match the best metric only under a carefully worded prompt. We turn these results into a checklist
+for evaluating simplification metrics.</p>
 
 <!-- ============================================================ 1 -->
 <h2 id="intro"><span class="num">1</span>Introduction</h2>
@@ -55,61 +57,66 @@ automatic measure we tested, they treat shorter as simpler. We turn these result
 <em>meaning preservation</em> (M) and <em>simplicity</em> (S), and a metric is said to "measure simplicity" when it correlates with S.
 That verdict is not a property of the metric alone. BERTScore correlates with simplicity at r = +0.56 on Simplicity-DA and at
 r = −0.22 on Structural Simplicity. The metric did not change; the benchmark did.</p>
-<p>The reason is that benchmarks differ in how their own human ratings of meaning and simplicity relate. On some, annotators who see a
-faithful output also tend to find it simple; on others, the simpler outputs are the ones that lost content. Call this correlation
-ρ = r(M, S). A metric that tracks only meaning inherits a simplicity correlation of about ρ · r(X, M): positive where ρ is positive and
-negative where it is negative. Raw validation correlations therefore mix what a metric measures with what the benchmark's annotators did
-(<a class="xref" href="#f2"></a>). On top of this, simplicity on natural data is tangled with length, because simplifying usually means
-shortening.</p>
+<p>The reason is that benchmarks differ in how their own human ratings relate to each other and to the length of the outputs. On some,
+annotators who see a faithful output also tend to find it simple; on others, the simpler outputs are the ones that lost content. On some,
+shorter outputs are rated much simpler; on others, length and simplicity are unrelated. A metric that tracks only meaning inherits a
+simplicity correlation through meaning, and a metric that tracks only length inherits one through length; both change size and sign with
+the benchmark. Raw validation correlations therefore mix what a metric measures with what the benchmark's outputs and annotators look like
+(<a class="xref" href="#f2"></a>).</p>
 
 <figure class="fig" id="f2">
   <div class="fig-title">Raw correlations flip; fingerprints do not</div>
-  <div class="fig-sub">Per metric: raw correlation with human simplicity (left) and fingerprint weight on simplicity, β<sub>S</sub> (right),
-  on two benchmarks. Hollow = metric not aligned with the human ratings there (R &lt; 0.20). Pick any two benchmarks.</div>
+  <div class="fig-sub">Per measure (metrics and LLM judges): raw correlation with human simplicity (left) and fingerprint weight on
+  simplicity, β<sub>S</sub>, with meaning and length held fixed (right), on two benchmarks. Hollow = not aligned with the three factors there
+  (R &lt; 0.20). Pick any two benchmarks.</div>
   <div class="controls" id="ctl-f2"></div>
   <div class="legend" id="leg-f2"></div>
   <div class="chart" id="c-f2"></div>
-  <figcaption>With Simplicity-DA (ρ = 0.74) and Structural Simplicity (ρ = −0.37), the similarity metrics (BLEU, BERTScore, SARI) swap the sign
-  of their simplicity correlation, while their weight on simplicity stays near zero on both. A metric that tracks only meaning
-  (β<sub>S</sub> ≈ 0) shows a raw simplicity correlation of about ρ · r(X, M), so its raw value follows the benchmark.</figcaption>
+  <figcaption>Between Simplicity-DA and Structural Simplicity, BERTScore and the metrics that compare with the source swap the sign of their
+  simplicity correlation, while their weight on simplicity stays small on both. Sentence-length gain correlates +0.68 with simplicity on
+  Structural Simplicity, more than any learned metric, and has no weight on simplicity at all: it is a length ratio, and on that benchmark
+  shorter outputs are rated simpler.</figcaption>
 </figure>
 
-<p>This paper measures the confound, gives a way to remove it, and turns the result into practice. We make five contributions:</p>
+<p>This paper measures the confound, gives a way to remove it, and turns the result into practice. We make six contributions:</p>
 <ol class="contrib">
-  <li><b>The confound, measured.</b> The first meta-analysis of ρ across simplification benchmarks: on all nine public English benchmarks
-  that rate meaning and simplicity separately, it ranges from −0.37 to +0.74, and that range explains where benchmarks disagree about metrics
-  (<a class="xref" href="#r-confound"></a>).</li>
-  <li><b>Fingerprints.</b> A closed-form description of a metric by its weights on meaning and simplicity given ρ, with a feasibility bound,
-  a correction for rating noise, and ranking and transfer tests (<a class="xref" href="#m-fp"></a>). Fingerprints are stable for 82% of the
-  metrics and make metric rankings agree across benchmarks (<a class="xref" href="#r-fp"></a>).</li>
-  <li><b>Length, separated.</b> Partial correlations and equal-length pairs on natural data, and a factorial contrast set in which meaning,
-  simplicity and length are crossed by design and rated by people (<a class="xref" href="#m-contrast"></a>, <a class="xref" href="#r-contrast"></a>).</li>
-  <li><b>LLM judges through the same lens.</b> Two open judges against every metric, the effect of how a judge is scored, its length
-  shortcut, and its sensitivity to the prompt (<a class="xref" href="#r-judges"></a>–<a class="xref" href="#r-prompts"></a>).</li>
+  <li><b>The confound, measured.</b> A meta-analysis of how meaning, simplicity and length correlate on all nine public English benchmarks
+  that rate meaning and simplicity separately (<a class="xref" href="#r-confound"></a>).</li>
+  <li><b>Rankings that depend on the benchmark.</b> Which metric comes first for simplicity changes from benchmark to benchmark, and the
+  change follows the benchmark's correlations (<a class="xref" href="#r-rank"></a>).</li>
+  <li><b>Fingerprints.</b> A closed-form description of a metric by its weights on meaning, simplicity and length, with a feasibility bound
+  and ranking and transfer tests. LLM judges are scored as metrics throughout (<a class="xref" href="#m-fp"></a>,
+  <a class="xref" href="#r-fp"></a>).</li>
+  <li><b>Length, separated.</b> Partial correlations, equal-length pairs, and a factorial contrast set in which meaning, simplicity and length
+  are crossed by design and rated by people (<a class="xref" href="#r-length"></a>, <a class="xref" href="#r-contrast"></a>).</li>
+  <li><b>What a judge's score depends on.</b> The scoring rule and the prompt, measured for two open judges
+  (<a class="xref" href="#r-scoring"></a>, <a class="xref" href="#r-prompts"></a>).</li>
   <li><b>A how-to.</b> A checklist for evaluating simplification metrics, each step tied to the evidence for it, with a fingerprint calculator
   (<a class="xref" href="#howto"></a>).</li>
 </ol>
-<p>The analyses of the nine benchmarks were pre-registered; we report every pre-registered test, including those that failed
-(<a class="xref" href="#app-prereg"></a>).</p>
+<p>The two-factor analyses (meaning and simplicity) were pre-registered; we report every pre-registered test, including those that failed
+(<a class="xref" href="#app-prereg"></a>). The three-factor fingerprint and the treatment of LLM judges as metrics extend them and are
+exploratory.</p>
 
 <!-- ============================================================ 2 -->
 <h2 id="related"><span class="num">2</span>Related Work</h2>
 <p><b>Correlated criteria in meta-evaluation.</b> Ernst et al. (2023) show on SummEval that metrics designed for one quality criterion appear
 to correlate with others because the human criteria themselves correlate, and remove the effect by stratifying. Shayegh et al. (2025) find
 that machine-translation meta-evaluation favours adequacy metrics over fluency metrics partly because of the systems it contains. Pagnoni et
-al. (2021) use partial correlations for factuality metrics, and Xiao et al. (2023) bring measurement theory to metric evaluation. That metric
+al. (2021) use partial correlations for factuality metrics, and Xiao et al. (2023) bring measurement theory to metric evaluation. Kaster et
+al. (2021) explain what BERT-based metrics capture by regressing their scores on linguistic properties of the texts. That metric
 conclusions change from dataset to dataset is documented by Bhandari et al. (2020) and Dai et al. (2024), without an explanation through the
-correlation between human criteria. We model the effect in closed form, correct it for rating noise, and test its predictions across
-benchmarks. The bound on a correlation given two others (Stanley &amp; Wang 1969; Glass &amp; Collins 1970; Olkin 1981) and the correction for
-attenuation (Spearman 1904) are classical; we use them as such.</p>
+correlations between human criteria. We model the effect in closed form and test its predictions across benchmarks. The fingerprint is the
+vector of standardised regression (path) coefficients (Wright 1934); the bound on a correlation given others (Stanley &amp; Wang 1969; Glass
+&amp; Collins 1970; Olkin 1981) and the correction for attenuation (Spearman 1904) are classical; we use them as such.</p>
 <p><b>Evaluating simplification.</b> SARI (Xu et al. 2016) and BLEU, whose use for simplification Sulem et al. (2018) criticise, compare
 outputs with references; LENS, LENS-SALSA, MeaningBERT and SIMPLE are learned; readability formulas and length ratios serve as proxies.
 Alva-Manchego et al. (2021) find that how well metrics agree with human judgments depends on the outputs being judged. SLE (Cripwell et al.
-2023) observes that metrics conflate simplicity with meaning and reports very different simplicity–adequacy correlations on two benchmarks.
-We measure that correlation on every public benchmark and show what it does to every metric.</p>
+2023) observes that metrics conflate simplicity with meaning, reports very different simplicity–adequacy correlations on two benchmarks, and
+controls for meaning by keeping only outputs rated high on it. We measure the correlations on every public benchmark, keep all the data, and
+show what they do to every metric.</p>
 <p><b>Length.</b> Napoles et al. (2011) ask for comparisons of compression systems at equal compression, and Martin et al. (2018) find
-simplicity on QATS best predicted by length features. We measure, per benchmark and per metric, how much of a simplicity correlation survives
-once length is held fixed.</p>
+simplicity on QATS best predicted by length features. We treat length as a third factor of every fingerprint.</p>
 <p><b>Contrast sets and LLM judges.</b> Contrast sets (Gardner et al. 2020), behavioural tests (CheckList) and perturbation suites for
 metrics (DEMETR; He et al. 2023; APPLS) mostly vary one factor at a time and are rarely rated by people; ours crosses three factors and is
 human-rated. LLM judges are commonly scored by the expected rating over the output digits (G-Eval). Their verbosity bias, a preference for
@@ -119,43 +126,44 @@ longer answers, is established in pairwise preference (Zheng et al. 2023; Dubois
 <h2 id="method"><span class="num">3</span>Method</h2>
 
 <h3 id="m-confound"><span class="num">3.1</span>The confound</h3>
-<p>Let X be a metric's score on the outputs of a benchmark, and M and S the mean human meaning and simplicity ratings of the same outputs,
-with ρ = r(M, S). Think of the metric's score as a recipe with two ingredients: some amount of "does the output keep the meaning of the
-source?" and some amount of "is it simpler than the source?". A metric that cares only about meaning still correlates with simplicity on a
-benchmark where faithful outputs also happen to be the simple ones: it picks simplicity up <em>through</em> meaning. Each raw correlation is
-the sum of a direct path, which belongs to the metric, and an indirect path through the other rating, whose size is set by the benchmark's
-ρ:</p>
-<div class="eq">r(X, S) = β<sub>S</sub> + ρ · β<sub>M</sub> &nbsp;&nbsp;and&nbsp;&nbsp; r(X, M) = β<sub>M</sub> + ρ · β<sub>S</sub><br>
-<span class="small">raw correlation = direct path + path through the other rating</span></div>
-<p>The usual validation reports the left-hand sides. Their indirect parts change sign with ρ, and ρ is a property of the benchmark.</p>
+<p>Let X be a metric's score on the outputs of a benchmark, M and S the mean human meaning and simplicity ratings of the same outputs, and L
+their length. Think of the metric's score as a recipe with three ingredients: some amount of "does the output keep the meaning of the
+source?", some amount of "is it simpler than the source?", and some amount of "is it shorter or longer than the source?". The three are
+correlated in every benchmark, so a metric that cares only about one of them still correlates with the others. Each raw correlation is the
+sum of a direct path, which belongs to the metric, and indirect paths through the other two factors, whose size is set by the benchmark:</p>
+<div class="eq">r(X, S) = β<sub>S</sub> + r(M, S) · β<sub>M</sub> + r(S, L) · β<sub>L</sub><br>
+<span class="small">raw correlation = direct path + path through meaning + path through length (and likewise for r(X, M) and r(X, L))</span></div>
+<p>The usual validation reports the left-hand side. Its indirect parts change size and sign with the benchmark's correlations.</p>
 
 <h3 id="m-fp"><span class="num">3.2</span>Fingerprints</h3>
-<p>The <b>fingerprint</b> of a metric on a benchmark keeps the direct paths and removes the indirect ones. It is the pair of standardised
-coefficients of a regression of X on M and S:</p>
+<p>The <b>fingerprint</b> of a metric on a benchmark keeps the direct paths and removes the indirect ones. It is the triple of standardised
+coefficients of a regression of X on M, S and L:</p>
 <ul>
-  <li><b>β<sub>M</sub></b>, the <em>weight on meaning</em>: how much the score moves with human meaning when simplicity is held fixed;</li>
-  <li><b>β<sub>S</sub></b>, the <em>weight on simplicity</em>: how much it moves with human simplicity when meaning is held fixed.</li>
+  <li><b>β<sub>M</sub></b>, the <em>weight on meaning</em>: how much the score moves with human meaning when simplicity and length are held fixed;</li>
+  <li><b>β<sub>S</sub></b>, the <em>weight on simplicity</em>: how much it moves with human simplicity when meaning and length are held fixed;</li>
+  <li><b>β<sub>L</sub></b>, the <em>weight on length</em>: how much it moves with length when both ratings are held fixed.</li>
 </ul>
-<p>It needs only the three correlations a standard metric evaluation already reports or can report, ρ, r<sub>M</sub> = r(X, M) and
-r<sub>S</sub> = r(X, S). Solving the two path equations gives</p>
-<div class="eq">β<sub>M</sub> = (r<sub>M</sub> − ρ r<sub>S</sub>) / (1 − ρ²) &nbsp;&nbsp;&nbsp; β<sub>S</sub> = (r<sub>S</sub> − ρ r<sub>M</sub>) / (1 − ρ²)<br>
-<span class="small">in matrix form β = Σ<sup>−1</sup>c, with Σ = [[1, ρ], [ρ, 1]] and c = (r<sub>M</sub>, r<sub>S</sub>)</span></div>
-<p><b>Alignment.</b> R² = β<sub>M</sub> r<sub>M</sub> + β<sub>S</sub> r<sub>S</sub> is the share of the metric's variance that the two ratings
-explain together, and R is the correlation between the metric and the best linear mix of the two. When R is small the metric barely relates to
-either rating and the direction of its fingerprint means little; we interpret a fingerprint only where R ≥ 0.20. Because only correlations
-enter, fingerprints are comparable across benchmarks with different rating scales.</p>
-<p><b>Feasibility bound.</b> The correlation matrix of X, M and S must be positive semi-definite, which holds exactly when R² ≤ 1. This confines
-(r<sub>M</sub>, r<sub>S</sub>) to an ellipse whose tilt is set by ρ alone: where ρ is negative, no metric can correlate strongly with both
-meaning and simplicity. The trade-off is then built into the benchmark, not into the metric.</p>
-<p><b>Rating noise.</b> Noisy ratings shrink every correlation. Where a benchmark releases per-rater scores we estimate split-half reliabilities
-R<sub>M</sub> and R<sub>S</sub> and compute a disattenuated fingerprint from ρ* = ρ / √(R<sub>M</sub>R<sub>S</sub>) and
-c* = c / √R.</p>
+<p>It needs only correlations: the benchmark's three, r(M, S), r(M, L) and r(S, L), and the metric's three, c = (r(X, M), r(X, S), r(X, L)).</p>
+<div class="eq">β = Σ<sup>−1</sup>c, &nbsp; Σ = the 3 × 3 correlation matrix of (M, S, L)<br>
+<span class="small">with length left out, Σ is 2 × 2 and β<sub>M</sub> = (r<sub>M</sub> − ρ r<sub>S</sub>) / (1 − ρ²), β<sub>S</sub> = (r<sub>S</sub> − ρ r<sub>M</sub>) / (1 − ρ²), ρ = r(M, S): the pre-registered two-factor fingerprint</span></div>
+<p><b>Length.</b> We take length L as the compression ratio, output tokens over source tokens, so that it is comparable across sources. It
+is measured, not rated: it has no rating noise. It enters the fingerprint as a factor rather than as a metric; compression ratio itself is
+therefore not one of the metrics we fingerprint.</p>
+<p><b>Alignment.</b> R² = β<sub>M</sub>r<sub>M</sub> + β<sub>S</sub>r<sub>S</sub> + β<sub>L</sub>r<sub>L</sub> is the share of the metric's
+variance that the three factors explain together. When R is small the metric barely relates to any of them and the direction of its
+fingerprint means little; we interpret a fingerprint only where R ≥ 0.20. Because only correlations enter, fingerprints are comparable across
+benchmarks with different rating scales.</p>
+<p><b>Feasibility bound.</b> The correlation matrix of X, M, S and L must be positive semi-definite, which holds exactly when R² ≤ 1. This
+confines the metric's three correlations to an ellipsoid set by the benchmark; its shadow on any two of them is the ellipse set by those two
+factors' correlation. Where r(M, S) is negative, no metric can correlate strongly with both meaning and simplicity: the trade-off is built
+into the benchmark, not into the metric.</p>
 <p><a class="xref" href="#f4x"></a> takes the computation apart for any metric and benchmark.</p>
 
 <figure class="fig" id="f4x">
   <div class="fig-title">Anatomy of a fingerprint</div>
-  <div class="fig-sub">Left: the two human ratings, their correlation ρ, and the metric's direct weights (arrow width = size; blue = positive,
-  red = negative). Right: the computation, and each raw correlation split into its direct and indirect paths.</div>
+  <div class="fig-sub">Left: the three factors, their correlations on the benchmark, and the metric's direct weights (arrow width = size;
+  blue = positive, red = negative). Right: the computation. Below: each raw correlation split into its direct path and its paths through the
+  other two factors.</div>
   <div class="controls" id="ctl-f4x"></div>
   <div class="two-col wide-left">
     <div class="chart" id="c-f4x-diagram"></div>
@@ -166,27 +174,28 @@ c* = c / √R.</p>
   <figcaption id="cap-f4x"></figcaption>
 </figure>
 
-<p><b>Three worked examples.</b> <em>BERTScore, a meaning metric that borrows simplicity.</em> On Simplicity-DA (ρ = 0.74) BERTScore
-correlates +0.56 with human simplicity, which would make it a respectable simplicity metric. Split into paths, +0.55 of that arrives through
-meaning (0.74 × β<sub>M</sub> = 0.74) and only +0.01 is direct. On Structural Simplicity (ρ = −0.37) the same meaning path contributes
-−0.30, and the raw correlation becomes −0.22. Its weight on simplicity stays near zero on both (+0.01 and +0.08). <em>SIMPLE-large, the
-mirror case.</em> β<sub>S</sub> = +0.58 on both benchmarks, with a small β<sub>M</sub> (+0.16, +0.15); its correlation with <em>meaning</em>
-is the borrowed one: +0.59 on Simplicity-DA, −0.07 on Structural Simplicity. <em>Compression ratio, where the paths cancel.</em> On
-Simplicity-DA compression ratio correlates only +0.08 with simplicity and would be dismissed as unrelated to it. Its fingerprint says the
-opposite: β<sub>S</sub> = −0.56 (longer outputs are less simple) and β<sub>M</sub> = +0.87 (longer outputs keep more content); the meaning
-path adds 0.74 × 0.87 = +0.64, which almost exactly cancels the direct −0.56. A raw correlation near zero can hide two strong, opposite
-effects.</p>
+<p><b>Three worked examples.</b> <em>BERTScore, a meaning metric that borrows simplicity.</em> On Simplicity-DA (r(M, S) = 0.74) BERTScore
+correlates +0.56 with human simplicity, which would make it a respectable simplicity metric. Split into paths, +0.41 of that arrives through
+meaning (0.74 × β<sub>M</sub> = 0.56) and only +0.13 is direct. On Structural Simplicity (r(M, S) = −0.37, r(S, L) = −0.71) the meaning path
+contributes −0.27 and the length path −0.12, and the raw correlation becomes −0.22. Its weight on simplicity stays small on both (+0.13 and
++0.18). <em>SIMPLE-large, the mirror case.</em> β<sub>S</sub> = +0.68 and +0.67 on the two benchmarks, with β<sub>M</sub> ≈ 0; its
+correlation with <em>meaning</em> is the borrowed one: +0.59 on Simplicity-DA, −0.07 on Structural Simplicity. <em>Sentence-length gain,
+where length was hiding.</em> On Structural Simplicity it correlates +0.68 with simplicity. With two factors its fingerprint says "simpler
+by dropping content" (β<sub>S</sub> = +0.52, β<sub>M</sub> = −0.43). With length as a third factor both weights vanish
+(β<sub>S</sub> = +0.01, β<sub>M</sub> = −0.01) and β<sub>L</sub> = −0.93: everything it seemed to say about simplicity and meaning was
+length.</p>
 
 <p><b>Prediction.</b> Run forwards, the path equations predict the raw correlations a metric with a given fingerprint would show on any
-benchmark, from that benchmark's ρ alone (<a class="xref" href="#f5x"></a>). This gives two tests. <em>Transfer</em>: predict a metric's
-correlations on a held-out benchmark from its mean fingerprint on the others, and compare with the naive prediction, the mean raw correlations
-on the others. <em>Ranking consistency</em>: for every pair of benchmarks, Kendall τ<sub>b</sub> between the two metric rankings, by raw
-r<sub>S</sub> and by β<sub>S</sub>.</p>
+benchmark, from that benchmark's three correlations alone (<a class="xref" href="#f5x"></a>). This gives two tests. <em>Transfer</em>:
+predict a metric's three raw correlations on a held-out benchmark from its mean fingerprint on the others, and compare with the naive
+prediction, its mean raw correlations on the others. <em>Ranking consistency</em>: for every pair of benchmarks, Kendall τ<sub>b</sub> between
+the two metric rankings, by raw r<sub>S</sub> and by β<sub>S</sub>.</p>
 
 <figure class="fig" id="f5x">
-  <div class="fig-title">The same metric, seen through nine benchmarks</div>
-  <div class="fig-sub">Lines: the raw correlations implied by a fingerprint at every ρ. Dots: the nine benchmarks at their own ρ. Shaded: values
-  of ρ at which this fingerprint is impossible (R would exceed 1). Set a fingerprint, or load a real metric's mean one.</div>
+  <div class="fig-title">The same fingerprint, seen through nine benchmarks</div>
+  <div class="fig-sub">The raw correlations with meaning, simplicity and length that a metric with this fingerprint would show on each
+  benchmark (c = Σβ). Hollow: this fingerprint is impossible on that benchmark (R would exceed 1). Set a fingerprint, or load a profile or a
+  measure's mean fingerprint.</div>
   <div class="controls" id="ctl-f5x"></div>
   <div class="legend" id="leg-f5x"></div>
   <div class="chart" id="c-f5x"></div>
@@ -194,34 +203,35 @@ r<sub>S</sub> and by β<sub>S</sub>.</p>
 </figure>
 
 <p><b>What a fingerprint is not.</b> It is not causal: it describes what the score co-varies with in one benchmark's outputs, holding the
-other rating fixed, and a different mix of systems can shift it, which is why we test stability rather than assume it. It is not defined when
-the two ratings coincide: uncertainty grows by 1/(1 − ρ²), at most 2.2 on our benchmarks (|ρ| ≤ 0.74). And it is only as good as its
-dimensions: anything else the metric tracks is either unexplained (lower R) or, if it correlates with M or S, attributed to them. Length is the
-obvious candidate, which is why we add it as a third dimension.</p>
+other factors fixed, and a different mix of systems can shift it, which is why we test stability rather than assume it. It is only as good as
+its factors: anything else the metric tracks is either unexplained (lower R) or, if it correlates with M, S or L, attributed to them. And the
+factors are not measured equally well: L is exact while M and S are noisy ratings, so where a rating is noisy some of its weight can move to
+length. The contrast set (<a class="xref" href="#m-contrast"></a>) is the check: there length is uncorrelated with the designed factors.</p>
 
-<h3 id="m-length"><span class="num">3.3</span>Length</h3>
-<p>We take length L as the compression ratio (output tokens / source tokens). Three views separate a metric's simplicity signal from length:
-the partial correlation r(X, S | L), which says how much of the metric's simplicity correlation survives once length is held fixed; a
-three-way fingerprint on (M, S, L), with the same formula and a 3 × 3 Σ; and accuracy on <em>equal-length pairs</em>, two outputs of the same
-source with |ΔL| ≤ 0.05 and clearly different human simplicity, where length cannot help.</p>
+<h3 id="m-length"><span class="num">3.3</span>Length beyond the fingerprint</h3>
+<p>Two pre-registered views complement β<sub>L</sub>: the partial correlation r(X, S | L), how much of a metric's simplicity correlation
+survives once length is held fixed; and accuracy on <em>equal-length pairs</em>, two outputs of the same source with |ΔL| ≤ 0.05 and clearly
+different human simplicity, where length cannot help. For simplicity scores we also test the reverse direction, whether a score depends on
+length beyond what the human ratings explain: partial r(X, L | M, S).</p>
 
 <h3 id="m-contrast"><span class="num">3.4</span>A factorial contrast set</h3>
 <p>On natural data, meaning, simplicity and length move together, so no analysis of natural data alone can say what a metric would do if they
 did not. We therefore build outputs that land in the cells of a 2 × 3 × 3 design: meaning <em>kept</em> or <em>lost</em> × <em>simpler</em>,
 <em>same</em> or <em>harder</em> than the source × <em>shorter</em>, <em>same length</em> or <em>longer</em>. With equal cell counts the three
-factors are uncorrelated, so a metric's weights on meaning, simplicity and length are separately identifiable. Each output is generated for a
-cell, checked by a human validator for whether it realises its cell, and rated by annotators. No metric or LLM ever selects items, since
+factors are uncorrelated, Σ is close to the identity, and a fingerprint is close to the metric's raw correlations. Each output is generated
+for a cell, checked by a human validator for whether it realises its cell, and rated by annotators. No metric or LLM ever selects items, since
 the set is meant to test exactly those scorers. Because each item carries its designed labels, every analysis can also be run against the
 design instead of the ratings, which needs no annotator.</p>
 
 <h3 id="m-judges"><span class="num">3.5</span>LLM judges as metrics</h3>
-<p>An LLM judge is prompted with the source and the output and asked one question per dimension, using the annotators' own definitions and
-scales; its score is the expected rating over the probabilities of the rating digits (G-Eval). We then treat each judge as one more metric:
-same items, same correlations, same fingerprints, same length tests. Two further questions are specific to judges. <em>Scoring</em>: a judge
+<p>An LLM judge is prompted with the source and the output and asked one question at a time, using the annotators' own definitions and
+scales; its score is the expected rating over the probabilities of the rating digits (G-Eval). Each question gives one more metric: a judge
+contributes a meaning score, a simplicity score and an overall score, and each is treated exactly like any other metric: same items, same
+correlations, same fingerprints, same rankings, same length tests. Two further questions are specific to judges. <em>Scoring</em>: a judge
 that reasons before answering puts almost all probability on one digit, so its expected score is its answered digit, and comparing it with a
 judge that answers directly compares two scoring rules as well as two models. <em>Prompting</em>: to see how much a judge's scores depend on
-the wording of its prompt, we ask the same two questions under four more prompts that ask for the judgment in very different ways
-(<a class="xref" href="#tab-prompts"></a>; full texts in <a class="xref" href="#app-prompts"></a>). Every prompt is answered with one digit
+the wording of its prompt, we ask the meaning and simplicity questions under four more prompts that ask for the judgment in very different
+ways (<a class="xref" href="#tab-prompts"></a>; full texts in <a class="xref" href="#app-prompts"></a>). Every prompt is answered with one digit
 from 1 to 5, scored the same way and mapped onto the main prompt's scales, so only the wording changes.</p>
 <!-- ============================================================ 4 -->
 <h2 id="setup"><span class="num">4</span>Experimental Setup</h2>
@@ -230,8 +240,7 @@ from 1 to 5, scored the same way and mapped onto the main prompt's scales, so on
 <p>We use every public English simplification benchmark that rates meaning and simplicity separately: nine studies, from 84 to 6,163 rated
 outputs, built between 2016 and 2024 with different systems, scales and rater pools (<a class="xref" href="#tab-bench"></a>). One row is one
 study: a re-rating of the same outputs by other raters or with other questions counts as a separate study; copied ratings do not. Human
-scores are means over raters, standardised within each benchmark, and ρ is the item-level correlation between the mean meaning and simplicity
-ratings.</p>
+scores are means over raters, and all correlations are item-level.</p>
 
 <figure class="tab" id="tab-bench">
   <div class="fig-title">The nine benchmarks</div>
@@ -251,11 +260,12 @@ ratings.</p>
 </figure>
 
 <h3 id="s-metrics"><span class="num">4.2</span>Metrics</h3>
-<p>Nineteen metrics in three groups: similarity to references or to the source (BLEU, SARI, iBLEU, BERTScore; BLEU and BERTScore against the
+<p>Eighteen metrics in three groups: similarity to references or to the source (BLEU, SARI, iBLEU, BERTScore; BLEU and BERTScore against the
 source; SAMSA); learned metrics (LENS, LENS-SALSA, MeaningBERT, SIMPLE small, base and large); and length and readability proxies
-(compression ratio; output-versus-source gains in sentence length, word length, FKGL, FRE and SLE). A metric enters every comparison in its
-useful direction (for example "−BLEU (src)" for simplicity). Our scores reproduce all 19 recomputable correlations published in the SIMPLE
-paper within 0.01.</p>
+(output-versus-source gains in sentence length, word length, FKGL, FRE and SLE). Compression ratio, the nineteenth metric of the
+pre-registered analysis, is the length factor L. To these we add six judge measures, the meaning, simplicity and overall scores of each of
+the two LLM judges. Reference-based metrics cannot run on QATS 2016, which has no references, nor on the contrast set. Our scores reproduce
+all 19 recomputable correlations published in the SIMPLE paper within 0.01.</p>
 
 <h3 id="s-contrast"><span class="num">4.3</span>Contrast set</h3>
 <p>Sources are hard-to-read sentences (20–45 tokens, FKGL ≥ 10) published in 2025–26 on Wikipedia, Wikinews, MedlinePlus and gov.uk, excluding
@@ -271,10 +281,10 @@ results.</div>
 <h3 id="s-judges"><span class="num">4.4</span>LLM judges</h3>
 <p>Qwen3.8-27B (dense, GGUF Q8_0, thinking off; it answers directly) and gpt-oss-120b (mixture of experts, native MXFP4, low reasoning effort;
 it reasons before answering), served locally with llama.cpp at temperature 0. Scores are expected values over the top-10 digit
-log-probabilities; gpt-oss puts probability ≈ 1 on one digit, so its expected score is its answered digit. The natural sample has at most
-2,000 items per benchmark, drawn by whole sources (5,994 items), plus the contrast pilot. The prompt study uses 739 items, the 199 pilot items
-and 60 items per natural benchmark spread over its sources, each answered under all five prompts by both judges (about 5,900 calls per
-judge).</p>
+log-probabilities; gpt-oss puts probability ≈ 1 on one digit, so its expected score is its answered digit. The judges score every item of
+eight benchmarks and a 1,999-item sample of Wu &amp; Arase drawn by whole sources (5,994 items), plus the contrast pilot; on Wu &amp; Arase
+their correlations use that sample. The prompt study uses 739 items, the 199 pilot items and 60 items per natural benchmark spread over its
+sources, each answered under all five prompts by both judges (about 5,900 calls per judge).</p>
 
 <figure class="tab" id="tab-prompts">
   <div class="fig-title">The five judge prompts</div>
@@ -295,167 +305,70 @@ judge).</p>
 </figure>
 
 <h3 id="s-stats"><span class="num">4.5</span>Statistics and pre-registration</h3>
-<p>Item-level Pearson correlations; 95% percentile cluster bootstrap over source sentences (B = 10,000, seed 13; B = 2,000 for differences
-between a judge and a metric); paired differences use the same bootstrap replicates. ρ is pooled with a DerSimonian–Laird random-effects
-meta-analysis on Fisher z. Hypotheses H1–H8 and their thresholds were frozen on 13 November 2026, before the analyses, and a script checks
-their hash; Holm correction applies within the confirmatory family {H1, H2, H3, H8}. Analyses added later are marked exploratory. Details
-are in <a class="xref" href="#app-stats"></a>, hypotheses and verdicts in <a class="xref" href="#app-prereg"></a>.</p>
+<p>Item-level Pearson correlations; 95% percentile cluster bootstrap over source sentences (B = 10,000 for the pre-registered analyses,
+1,000 for the three-factor fingerprints, 2,000 for differences between a judge and a metric; seed 13); paired differences use the same
+bootstrap replicates. Correlations between factors are pooled with a DerSimonian–Laird random-effects meta-analysis on Fisher z. Hypotheses
+H1–H8 and their thresholds were frozen on 13 November 2026, before the analyses, and a script checks their hash; Holm correction applies
+within the confirmatory family {H1, H2, H3, H8}. They concern the two-factor fingerprint; the three-factor fingerprint, the rankings with
+judges included and every judge analysis beyond H7 were added later and are exploratory. Details are in <a class="xref" href="#app-stats"></a>,
+hypotheses and verdicts in <a class="xref" href="#app-prereg"></a>.</p>
 
 <!-- ============================================================ 5 -->
 <h2 id="results"><span class="num">5</span>Results</h2>
 
-<h3 id="r-confound"><span class="num">5.1</span>Benchmarks disagree about how meaning and simplicity relate</h3>
-<p>The nine benchmarks do not agree on how their own two ratings relate (<a class="xref" href="#f1"></a>).</p>
+<h3 id="r-confound"><span class="num">5.1</span>Meaning, simplicity and length relate differently on every benchmark</h3>
+<p>The nine benchmarks agree on almost nothing about how their two ratings and the length of their outputs relate (<a class="xref" href="#f1"></a>).</p>
 
 <figure class="fig" id="f1">
-  <div class="fig-title">The human meaning–simplicity correlation differs by benchmark</div>
-  <div class="fig-sub">ρ = r(M, S) per benchmark with 95% CI; dot area = random-effects weight; bottom row = pooled estimate.</div>
+  <div class="fig-title">The correlations between meaning, simplicity and length, per benchmark</div>
+  <div class="fig-sub">Item-level correlation between the human meaning (M) and simplicity (S) ratings and length (L, compression ratio),
+  with 95% cluster-bootstrap CI; bottom row = random-effects pooled estimate.</div>
   <div class="chart" id="c-f1"></div>
   <figcaption id="cap-f1"></figcaption>
 </figure>
 
-<p class="finding">Four benchmarks have ρ ≥ 0.32, four are near zero, and one is clearly negative; the heterogeneity is extreme
-(Q = 971 on 8 df, I² = 0.99).</p>
-<p>The spread is the confound of <a class="xref" href="#m-confound"></a> made concrete. A metric that tracks only meaning shows a simplicity
-correlation of 0.74 times its weight on meaning on Simplicity-DA and of −0.37 times it on Structural Simplicity (<a class="xref" href="#f2"></a>).
-The spread also limits what any metric can achieve: <a class="xref" href="#f3"></a> places every metric inside the region its benchmark
-allows, and where ρ is negative that region excludes any metric that correlates strongly with both ratings.</p>
+<p class="finding">The meaning–simplicity correlation ranges from −0.37 to +0.74 and the simplicity–length correlation from −0.71 to +0.19;
+both are extremely heterogeneous (I² = 0.99). Only meaning and length agree in sign everywhere: longer outputs keep more of the source on every
+benchmark (+0.22 to +0.65, pooled +0.43).</p>
+<p>The three correlations vary largely independently of each other. Simplicity-DA and ASSET have strongly positive r(M, S) and no link between
+simplicity and length; Structural Simplicity has a negative r(M, S) and the strongest simplicity–length link (−0.71), so there shorter outputs
+are rated simpler and less faithful; the two 2022 re-ratings and Wu &amp; Arase have r(M, S) ≈ 0 but a clear simplicity–length link. A metric is
+therefore validated under a different mix of the three on every benchmark. The mix also limits what any metric can achieve: <a class="xref" href="#f3"></a>
+places every metric and judge inside the region its benchmark allows, for any two of the three factors.</p>
 
 <figure class="fig" id="f3">
   <div class="fig-title">What a benchmark allows</div>
-  <div class="fig-sub">Feasible region of (r(X, M), r(X, S)) given the benchmark's ρ, with every metric. The straight line marks metrics that
-  track meaning only (r<sub>S</sub> = ρ · r<sub>M</sub>).</div>
+  <div class="fig-sub">Feasible region of a measure's correlations with two of the three factors, given the benchmark's correlation between
+  those two. The straight line marks measures that track only the horizontal factor.</div>
   <div class="controls" id="ctl-f3"></div>
   <div class="legend" id="leg-f3"></div>
   <div class="chart" id="c-f3"></div>
-  <figcaption>"Disattenuated" corrects each correlation for rating noise (split-half reliability, on the benchmarks that release per-rater
-  scores).</figcaption>
+  <figcaption>"Disattenuated" corrects meaning and simplicity correlations for rating noise (split-half reliability, on the benchmarks that
+  release per-rater scores; pre-registered two-factor analysis, judges not included).</figcaption>
 </figure>
 
-<h3 id="r-fp"><span class="num">5.2</span>Fingerprints are stable and make rankings agree</h3>
-<p>Five profiles cover almost every metric we tested (<a class="xref" href="#tab-profiles"></a>; <a class="xref" href="#f4"></a> places them
-all). They answer the question a practitioner actually has: "does this metric measure simplicity?" becomes "how much of it is simplicity, how
-much is meaning, and with which sign?". A metric in the bottom two rows can look like a good simplicity metric or a good meaning metric on
-one benchmark, depending on ρ, while rewarding the wrong thing on the other dimension.</p>
+<h3 id="r-rank"><span class="num">5.2</span>Which metric looks best depends on the benchmark</h3>
+<p>The usual output of a metric evaluation is a ranking: which metric correlates best with the human ratings. <a class="xref" href="#frank"></a>
+ranks every metric and judge measure on every benchmark.</p>
 
-<figure class="tab" id="tab-profiles">
-  <div class="fig-title">Fingerprint profiles (means over the benchmarks where each metric is aligned)</div>
-  <div class="tbl-wrap"><table>
-  <thead><tr><th>Profile</th><th>β<sub>M</sub></th><th>β<sub>S</sub></th><th>What it rewards</th><th>Examples (mean β<sub>M</sub>, β<sub>S</sub>)</th></tr></thead>
-  <tbody>
-  <tr><td>Meaning only</td><td>+</td><td>≈ 0</td><td>keeping the content, whatever the difficulty</td><td>MeaningBERT (0.64, 0.01), BERTScore (0.57, 0.06), BLEU (0.58, −0.07)</td></tr>
-  <tr><td>Simplicity only</td><td>≈ 0</td><td>+</td><td>easier text, whatever happened to the content</td><td>SIMPLE-large (0.04, 0.51), SIMPLE-base (0.05, 0.51)</td></tr>
-  <tr><td>Both</td><td>+</td><td>+</td><td>a good simplification: simpler and faithful</td><td>LENS (0.22, 0.43), LENS-SALSA (0.30, 0.38)</td></tr>
-  <tr><td>Simpler by dropping content</td><td>−</td><td>+</td><td>outputs that got simpler by losing information</td><td>sentence-length gain (−0.50, 0.39), ΔSLE (−0.44, 0.45), FKGL gain (−0.31, 0.30)</td></tr>
-  <tr><td>Copies the source</td><td>+</td><td>−</td><td>staying close to the source: faithful but no simpler</td><td>BLEU vs source (0.55, −0.40), compression ratio (0.53, −0.42), BERTScore vs source (0.64, −0.26)</td></tr>
-  </tbody></table></div>
+<figure class="fig" id="frank">
+  <div class="fig-title">Metric rankings, benchmark by benchmark</div>
+  <div class="fig-sub">Rank of each measure among all measures available on the benchmark (1 = highest; darker = higher), by raw correlation
+  with the human rating or by fingerprint weight. Columns sorted by r(M, S), from high to low.</div>
+  <div class="controls" id="ctl-frank"></div>
+  <div class="chart" id="c-frank"></div>
+  <figcaption id="cap-frank"></figcaption>
 </figure>
 
-<figure class="fig" id="f4">
-  <div class="fig-title">Fingerprints are stable across benchmarks for most metrics</div>
-  <div class="fig-sub">Mean fingerprint (β<sub>M</sub>, β<sub>S</sub>) per metric over the benchmarks where it is aligned; whiskers = ±1 SD
-  across benchmarks. Pick a metric to see its benchmark-level fingerprints.</div>
-  <div class="controls" id="ctl-f4"></div>
-  <div class="legend" id="leg-f4"></div>
-  <div class="chart" id="c-f4"></div>
-  <figcaption id="cap-f4"></figcaption>
-</figure>
-
-<p class="finding">For 14 of 17 aligned metrics (82%) the SD of β<sub>S</sub> across benchmarks is at most 0.15 (pre-registered bar: 70%);
-the median SD falls from 0.225 for the raw correlation to 0.138 for the fingerprint.</p>
-<p>The three exceptions (SARI, iBLEU and BERTScore against the source) are all similarity metrics; among reference-free metrics, 11 of 12
-fingerprints are stable. Stability matters in practice because it makes metric <em>rankings</em> agree across benchmarks
-(<a class="xref" href="#f5"></a>).</p>
-
-<figure class="fig" id="f5">
-  <div class="fig-title">Fingerprints rank metrics consistently where raw correlations do not</div>
-  <div class="fig-sub">Every pair of benchmarks: gain in Kendall τ between the two metric rankings when metrics are ranked by β<sub>S</sub>
-  instead of raw r<sub>S</sub>, against the difference in ρ.</div>
-  <div class="chart" id="c-f5"></div>
-  <figcaption id="cap-f5"></figcaption>
-</figure>
-
-<p>The stronger, pre-registered claim, that fingerprints predict a metric's correlations on an unseen benchmark 40% better than the naive
-baseline, does not hold. The leave-one-benchmark-out error falls by 24% (0.153 against 0.200), and the fingerprint wins for 19 of 19 metrics.
-The gain is concentrated where it should be: on benchmarks whose ρ is far from the others' (<a class="xref" href="#f6"></a>).</p>
-
-<figure class="fig" id="f6">
-  <div class="fig-title">Transfer helps where benchmarks differ</div>
-  <div class="fig-sub">Leave-one-benchmark-out: reduction in prediction error by the fingerprint over the naive baseline, against how far the
-  held-out benchmark's ρ is from the mean of the others.</div>
-  <div class="chart" id="c-f6"></div>
-  <figcaption>Spearman ρ between gain and distance = 0.90 (exploratory, added after seeing the results). With four of nine benchmarks near
-  ρ = 0, the pre-registered 40% target was out of reach by construction.</figcaption>
-</figure>
-
-<h3 id="r-length"><span class="num">5.3</span>Length is part of the confound</h3>
-<p>How strongly simplicity and length are linked is itself a benchmark property, from |r| = 0.05 on ASSET to 0.71 on Structural Simplicity
-(<a class="xref" href="#f7"></a>a). If human simplicity ratings follow length, a metric can look like a simplicity metric by rewarding
-brevity.</p>
-
-<figure class="fig" id="f7">
-  <div class="fig-title">Only length-based proxies are pure length</div>
-  <div class="fig-sub">(a) r(S, L) per benchmark. (b) |r(X, S)| raw → with length partialled out, averaged over benchmarks where
-  |r(S, L)| ≥ 0.30. (c) Accuracy at ordering two outputs of the same source that have equal length but clearly different human
-  simplicity.</div>
-  <div class="legend" id="leg-f7"></div>
-  <div class="chart" id="c-f7a"></div>
-  <div class="two-col"><div class="chart" id="c-f7b"></div><div class="chart" id="c-f7c"></div></div>
-  <figcaption>(c): grey band = chance (0.50 ± 0.07); vertical line = the pre-registered 0.60 bar for at least one metric.</figcaption>
-</figure>
-
-<p class="finding">Compression ratio and sentence-length gain lose their whole simplicity signal once length is controlled and sit at chance on
-equal-length pairs. FKGL, FRE and ΔSLE keep 70–80% of theirs, and SIMPLE keeps 93–96%.</p>
-<p>The pre-registered expectation was stronger: that proxies as a group lose ≥ 60% (they lose 33%) and fall to chance on equal-length pairs
-(the readability formulas reach 0.57–0.60). Readability formulas therefore carry simplicity signal beyond length, and length contaminates
-learned metrics far less than expected. What natural data cannot do is settle the question where it matters most: only on Structural
-Simplicity are simplicity and length strongly coupled (|r| = 0.71), and there a three-way fingerprint on (M, S, L) is precise, so the
-inseparability hypothesis H4 fails. Separating simplicity from length cleanly requires data in which they are uncorrelated by design.</p>
-
-<h3 id="r-contrast"><span class="num">5.4</span>The contrast set separates what natural data cannot</h3>
-<p><b>Did the design survive?</b> Before annotation, the designed factors and the measured length are uncorrelated on the valid items (all
-|r| ≤ 0.04). After annotation, the ratings mostly follow the design: the achieved correlation between human meaning and human simplicity is
-0.04, and between meaning and length −0.12. Simplicity and length are still weakly linked in the ratings (r = −0.25 against a 0.20 target):
-longer outputs are rated a little harder even when the design keeps their difficulty fixed (<a class="xref" href="#f8"></a>).</p>
-
-<figure class="fig" id="f8">
-  <div class="fig-title">The 18 cells of the contrast set, as rated (pilot)</div>
-  <div class="fig-sub">Rows: meaning kept / lost × designed simplicity; columns: designed length. Pick what the cells show.</div>
-  <div class="controls" id="ctl-f8"></div>
-  <div class="chart" id="c-f8"></div>
-  <figcaption id="cap-f8"></figcaption>
-</figure>
-
-<p>Two weak spots stand out. In the "meaning lost" cells the annotator often still gave high meaning scores: generated losses that drop a
-minor detail read as harmless, and lenient raters miss them (cell validity for meaning 0.64 against a 0.85 target). And some cells are
-intrinsically hard to generate: lengthening a sentence by explaining it reads as simpler even when the model is told to keep the difficulty,
-itself a sign of how entangled simplicity and length are.</p>
-<p><b>Metrics on the contrast set.</b> The contrast set changes what the metrics appear to measure (<a class="xref" href="#f9"></a>).</p>
-
-<figure class="fig" id="f9">
-  <div class="fig-title">On the contrast set, simplicity metrics look better and meaning metrics look worse</div>
-  <div class="fig-sub">Correlation with human meaning (left) and simplicity (right): mean over the natural benchmarks (ring) → contrast-set
-  pilot (dot).</div>
-  <div class="legend" id="leg-f9"></div>
-  <div class="chart" id="c-f9"></div>
-  <figcaption>The judge rows use their meaning prompt on the left and their simplicity prompt on the right. Reference-based metrics (LENS,
-  BLEU, SARI, BERTScore against references) cannot run here: contrast items have no references.</figcaption>
-</figure>
-
-<p class="finding">Readability formulas and learned simplicity metrics correlate 0.62–0.74 with human simplicity, far above their natural-data
-average, with essentially no meaning signal. Only MeaningBERT (0.51) and BERTScore against the source (0.37) track meaning; BLEU against the
-source, often used as a meaning proxy, does not (0.10).</p>
-<p>Both shifts are what the confound predicts. On natural benchmarks a readability formula's simplicity correlation is diluted wherever ρ works
-against it, and similarity to the source looks like a meaning measure partly because faithful outputs are also the ones that copy the source.
-With meaning and simplicity uncorrelated by design (ρ = 0.09 in these ratings), neither distortion is there. Length ratios behave as designed
-against the designed simplicity labels (|r| ≤ 0.04) but keep |r| ≈ 0.25 against this annotator's ratings, the size of the residual
-simplicity–length link in the ratings themselves. All three pre-registered H6 predictions fail in this pilot, in an informative direction:
-readability formulas do <em>not</em> collapse (consistent with <a class="xref" href="#r-length"></a>), and the learned metrics' fingerprints
-move away from their natural-data values. Both need confirming on the full set.</p>
-
-<h3 id="r-judges"><span class="num">5.5</span>LLM judges are the best meaning measures, and as good as the best metric for simplicity</h3>
-<p><a class="xref" href="#f10"></a> ranks each judge among all non-judge metrics on each benchmark and on the contrast set. The best metric is
-chosen per benchmark after the fact, which favours the metrics.</p>
+<p class="finding">By raw correlation with simplicity, seven different measures come first on the nine benchmarks, and two benchmarks agree on
+the order of the measures with Kendall τ = 0.46 on average. On Structural Simplicity, where shorter outputs are rated simpler, the top
+"simplicity metric" is sentence-length gain, a pure length ratio. Rankings for meaning are far more consistent (τ = 0.71): an LLM judge's
+meaning score is first or second on eight of the nine benchmarks.</p>
+<p>Switch the ranking to the fingerprint weight β<sub>S</sub> and the simplicity rankings agree much more (τ = 0.70); sentence-length gain
+drops from first to near last on Structural Simplicity, and learned simplicity metrics and the judges' simplicity scores take the top
+places everywhere. <a class="xref" href="#r-fp"></a> shows why.</p>
+<p><b>Judges among the metrics.</b> <a class="xref" href="#f10"></a> tests each judge against every metric on the same items, with a paired
+bootstrap. The best metric is chosen per benchmark after the fact, which favours the metrics.</p>
 
 <figure class="fig" id="f10">
   <div class="fig-title">Each judge against every metric</div>
@@ -473,38 +386,106 @@ MeaningBERT's 0.51). For simplicity, neither judge beats the best metric on any 
 on QATS 2016 and Structural Simplicity (gpt-oss also on Wu &amp; Arase). On the contrast set both come first, by a margin that is significant
 only for Qwen (0.78 and 0.76 against SIMPLE-large's 0.74).</p>
 <p>The judges solve the meaning side, where the contrast set shows metrics to be weakest. On the simplicity side a judge is roughly as good as
-the best metric, but which metric is best changes from benchmark to benchmark (LENS, SIMPLE, BLEU against the source, compression ratio),
-while the judges are near the top everywhere: averaged over the nine benchmarks they score 0.59 (Qwen) and 0.57 (gpt-oss) against 0.56 for
-the best single metric. That holds for the prompt we wrote; <a class="xref" href="#r-prompts"></a> shows how much it depends on it. The judges
-also agree with each other on what they measure: their fingerprints on the natural benchmarks are almost identical (simplicity prompt
-β<sub>M</sub> −0.02, β<sub>S</sub> 0.61 for both; meaning prompt β<sub>M</sub> 0.81 and 0.76; <a class="xref" href="#f4"></a>).</p>
-<p><b>The larger judge is not the better one.</b> gpt-oss-120b has four times the parameters of Qwen3.8-27B, but on meaning it is significantly
-lower on six of the ten data sets (mean over the nine benchmarks 0.71 against 0.77), and on simplicity the two cannot be told apart anywhere
-except QATS 2016, where gpt-oss is lower. <a class="xref" href="#f12"></a> shows one reason. Qwen answers directly, so its probabilities over
-the five digits give a graded score, with hundreds of distinct values per benchmark; gpt-oss's score takes only five to eight values on most
-benchmarks. Scored by its answered digit alone, Qwen drops from 0.59 to 0.51 on simplicity, below gpt-oss (0.57), and from 0.77 to 0.74 on
-meaning.</p>
+the best metric, but which metric is best changes from benchmark to benchmark, while the judges are near the top everywhere: averaged over
+the nine benchmarks they score 0.59 (Qwen) and 0.57 (gpt-oss) against 0.56 for the best single metric. That holds for the prompt we wrote;
+<a class="xref" href="#r-prompts"></a> shows how much it depends on it.</p>
 
-<figure class="fig" id="f12">
-  <div class="fig-title">How a judge is scored matters as much as which judge</div>
-  <div class="fig-sub">Correlation with the human rating per benchmark: Qwen3.8-27B with its expected score (filled) and with its answered digit
-  alone (ring), and gpt-oss-120b, whose expected score is its answered digit. Hover a gpt-oss point for the paired difference with Qwen.</div>
-  <div class="controls" id="ctl-f12"></div>
-  <div class="legend" id="leg-f12"></div>
-  <div class="chart" id="c-f12"></div>
-  <figcaption id="cap-f12"></figcaption>
+<h3 id="r-fp"><span class="num">5.3</span>Fingerprints separate what a metric measures from what the benchmark looks like</h3>
+<p>Six profiles cover almost every measure we tested (<a class="xref" href="#tab-profiles"></a>; <a class="xref" href="#f4"></a> places them
+all). They answer the question a practitioner actually has: "does this metric measure simplicity?" becomes "how much of it is simplicity, how
+much is meaning, how much is length, and with which sign?".</p>
+
+<figure class="tab" id="tab-profiles">
+  <div class="fig-title">Fingerprint profiles (means over the benchmarks where each measure is aligned)</div>
+  <div class="tbl-wrap"><table>
+  <thead><tr><th>Profile</th><th>β<sub>M</sub></th><th>β<sub>S</sub></th><th>β<sub>L</sub></th><th>What it rewards</th><th>Examples (mean β<sub>M</sub>, β<sub>S</sub>, β<sub>L</sub>)</th></tr></thead>
+  <tbody>
+  <tr><td>Meaning only</td><td>+</td><td>≈ 0</td><td>≈ 0</td><td>keeping the content, whatever the difficulty</td><td>MeaningBERT (0.62, 0.01, 0.01), BLEU (0.49, −0.04, 0.03), judges' meaning scores (0.75, −0.13, 0.15; 0.70, −0.10, 0.14)</td></tr>
+  <tr><td>Simplicity only</td><td>≈ 0</td><td>+</td><td>≈ 0</td><td>easier text, whatever happened to the content</td><td>SIMPLE-large (−0.03, 0.56, 0.09), SIMPLE-base (−0.04, 0.57, 0.13), judges' simplicity scores (0.04, 0.55, −0.15; 0.07, 0.52, −0.21)</td></tr>
+  <tr><td>Both</td><td>+</td><td>+</td><td>≈ 0</td><td>a good simplification: simpler and faithful</td><td>LENS (0.21, 0.43, 0.02), LENS-SALSA (0.18, 0.46, 0.19), judges' overall scores (0.64, 0.17, 0.04; 0.49, 0.21, 0.07)</td></tr>
+  <tr><td>Simpler by dropping content</td><td>−</td><td>+</td><td>±</td><td>outputs that got simpler by losing information</td><td>ΔSLE (−0.37, 0.41, −0.12), FRE gain (−0.33, 0.30, 0.19), FKGL gain (−0.26, 0.28, −0.09)</td></tr>
+  <tr><td>Copies the source</td><td>+</td><td>−</td><td>+</td><td>staying close to the source: faithful, no simpler, and long</td><td>BLEU vs source (0.40, −0.31, 0.19), BERTScore vs source (0.52, −0.18, 0.23)</td></tr>
+  <tr><td>Length</td><td>≈ 0</td><td>≈ 0</td><td>±</td><td>shorter (or longer) outputs, nothing else</td><td>sentence-length gain (−0.02, 0.01, −0.91)</td></tr>
+  </tbody></table></div>
+  <figcaption>SARI fits no single profile: it rewards simplicity and longer outputs (−0.05, 0.31, 0.34). Word-length gain rewards simplicity,
+  longer outputs and losing meaning (−0.26, 0.24, 0.39).</figcaption>
 </figure>
 
-<p class="finding">A comparison of LLM judges compares a model and its scoring rule together. With its graded score the smaller judge leads on
-meaning and ties on simplicity; scored by digits, as a reasoning judge has to be, it still leads on meaning but trails on simplicity.</p>
+<figure class="fig" id="f4">
+  <div class="fig-title">The fingerprint map</div>
+  <div class="fig-sub">Mean fingerprint per measure over the benchmarks where it is aligned; whiskers = ±1 SD across benchmarks. Choose the
+  plane; pick a measure to see its benchmark-level fingerprints.</div>
+  <div class="controls" id="ctl-f4"></div>
+  <div class="legend" id="leg-f4"></div>
+  <div class="chart" id="c-f4"></div>
+  <figcaption id="cap-f4"></figcaption>
+</figure>
 
-<h3 id="r-judge-length"><span class="num">5.6</span>Every automatic simplicity measure treats shorter as simpler</h3>
-<p>We test whether a judge's simplicity score depends on length beyond what the human ratings explain: partial r(judge S, L | human M,
-human S), with the same test on two metrics for comparison. On the contrast set we can also control for the design instead of the ratings,
-which lets us run the test on the human annotator too.</p>
+<p class="finding">Adding length changes little for metrics that do not care about it and a lot for those that do. Learned metrics, the
+judges and MeaningBERT keep their two-factor weights within about 0.1. Sentence-length gain moves from "simpler by dropping content" to pure
+length; SARI and word-length gain pick up a length weight of +0.34 and +0.39; and the metrics that compare with the source lose part of their
+meaning weight to length.</p>
+<p><b>Stability.</b> A fingerprint is useful if it belongs to the metric rather than to the benchmark. Across benchmarks the weight on
+simplicity varies less than the raw correlation (median SD 0.15 against 0.21); 12 of 23 measures have SD(β<sub>S</sub>) ≤ 0.15, against 16
+with two factors. Length weights vary as much (median SD 0.15) and are least stable for the learned simplicity metrics and the judges'
+simplicity scores (SD 0.19–0.25). Adding a third factor thus buys a cleaner separation at the cost of somewhat noisier weights: the
+pre-registered two-factor test passed (82% of metrics stable; <a class="xref" href="#app-prereg"></a>).</p>
+<p><b>Rankings.</b> Stability is what makes rankings agree across benchmarks (<a class="xref" href="#f5"></a>).</p>
+
+<figure class="fig" id="f5">
+  <div class="fig-title">Fingerprints rank measures consistently where raw correlations do not</div>
+  <div class="fig-sub">Every pair of benchmarks: gain in Kendall τ between the two rankings when measures are ranked by fingerprint weight
+  instead of raw correlation, against how different the two benchmarks' correlations between M, S and L are.</div>
+  <div class="controls" id="ctl-f5"></div>
+  <div class="chart" id="c-f5"></div>
+  <figcaption id="cap-f5"></figcaption>
+</figure>
+
+<p class="finding">For simplicity, ranking by β<sub>S</sub> instead of raw r<sub>S</sub> raises the agreement between two benchmarks from
+τ = 0.46 to 0.70 on average (gain +0.24), and the gain grows with how different the two benchmarks are (Spearman 0.83). For meaning the
+rankings already agree (0.71 raw, 0.72 by β<sub>M</sub>).</p>
+<p><b>Transfer.</b> The stronger test predicts a measure's correlations with meaning, simplicity and length on a benchmark it has not seen,
+from its mean fingerprint on the other eight and the held-out benchmark's three correlations (<a class="xref" href="#f6"></a>).</p>
+
+<figure class="fig" id="f6">
+  <div class="fig-title">Transfer to an unseen benchmark</div>
+  <div class="fig-sub">Leave-one-benchmark-out: reduction in prediction error by the fingerprint over the naive baseline (the measure's mean
+  raw correlations on the other benchmarks), against how far the held-out benchmark's correlations are from the others' mean.</div>
+  <div class="legend" id="leg-f6"></div>
+  <div class="chart" id="c-f6"></div>
+  <figcaption id="cap-f6"></figcaption>
+</figure>
+
+<p class="finding">The three-factor fingerprint cuts the prediction error by 33% (0.130 against 0.194) and wins for 23 of 24 measures; the
+two-factor fingerprint, on the same measures, by 30%. The gain is largest for the benchmarks least like the others.</p>
+<p>The pre-registered version of this test (two factors, 19 metrics, no judges) fell short of its 40% target with a 24% reduction. With four of
+nine benchmarks near r(M, S) = 0, most held-out benchmarks look like the average of the others, and the naive baseline is hard to beat there;
+where a benchmark differs, the fingerprint is what carries over.</p>
+
+<h3 id="r-length"><span class="num">5.4</span>Length: what natural data can and cannot say</h3>
+<p>The two pre-registered length views agree with the fingerprints (<a class="xref" href="#f7"></a>).</p>
+
+<figure class="fig" id="f7">
+  <div class="fig-title">Only length-based proxies are pure length</div>
+  <div class="fig-sub">(a) r(S, L) per benchmark. (b) |r(X, S)| raw → with length partialled out, averaged over benchmarks where
+  |r(S, L)| ≥ 0.30. (c) Accuracy at ordering two outputs of the same source that have equal length but clearly different human
+  simplicity.</div>
+  <div class="legend" id="leg-f7"></div>
+  <div class="chart" id="c-f7a"></div>
+  <div class="two-col"><div class="chart" id="c-f7b"></div><div class="chart" id="c-f7c"></div></div>
+  <figcaption>(c): grey band = chance (0.50 ± 0.07); vertical line = the pre-registered 0.60 bar for at least one metric. Pre-registered
+  analysis: 19 metrics including compression ratio, no judges.</figcaption>
+</figure>
+
+<p class="finding">Compression ratio and sentence-length gain lose their whole simplicity signal once length is controlled and sit at chance on
+equal-length pairs. FKGL, FRE and ΔSLE keep 70–80% of theirs, and SIMPLE keeps 93–96%.</p>
+<p>The pre-registered expectation was stronger: that proxies as a group lose ≥ 60% (they lose 33%) and fall to chance on equal-length pairs
+(the readability formulas reach 0.57–0.60). Readability formulas therefore carry simplicity signal beyond length. Natural data cannot,
+however, say what a metric does with length when simplicity is held fixed <em>by design</em>: the length weights of the simplicity metrics are
+the least stable of all, and noisy simplicity ratings can lend them weight. The judges give a sharper test (<a class="xref" href="#f11"></a>).</p>
 
 <figure class="fig" id="f11">
-  <div class="fig-title">Both judges treat shorter as simpler, beyond the humans</div>
+  <div class="fig-title">Every simplicity measure treats shorter as simpler, beyond the humans</div>
   <div class="fig-sub">Partial correlation of each measure's simplicity score with length (compression ratio), controlling for human meaning
   and simplicity (top row: for the designed meaning and simplicity), with 95% cluster-bootstrap CI. Shaded band: |r| &lt; 0.15, the
   pre-registered bias threshold.</div>
@@ -524,7 +505,84 @@ ratings under-control for true simplicity, so part of a natural-data partial cor
 cleaner test, because length is uncorrelated with the design, and there the picture is broader (<a class="xref" href="#f11"></a>, top row):
 controlling for the designed factors, every simplicity measure treats shorter as simpler more than the human annotator does (−0.32): gpt-oss
 most (−0.66), then Qwen (−0.61), but FKGL (−0.57) and SIMPLE-large (−0.54) nearly as much. The shortcut is not specific to LLM judges; they
-are simply not free of it.</p>
+are simply not free of it. The contrast-set fingerprints of <a class="xref" href="#r-contrast"></a> show the same thing as a weight.</p>
+
+<h3 id="r-contrast"><span class="num">5.5</span>The contrast set separates what natural data cannot</h3>
+<p><b>Did the design survive?</b> Before annotation, the designed factors and the measured length are uncorrelated on the valid items (all
+|r| ≤ 0.04). After annotation, the ratings mostly follow the design: the achieved correlation between human meaning and human simplicity is
+0.04, and between meaning and length −0.12. Simplicity and length are still weakly linked in the ratings (r = −0.25 against a 0.20 target):
+longer outputs are rated a little harder even when the design keeps their difficulty fixed (<a class="xref" href="#f8"></a>).</p>
+
+<figure class="fig" id="f8">
+  <div class="fig-title">The 18 cells of the contrast set, as rated (pilot)</div>
+  <div class="fig-sub">Rows: meaning kept / lost × designed simplicity; columns: designed length. Pick what the cells show.</div>
+  <div class="controls" id="ctl-f8"></div>
+  <div class="chart" id="c-f8"></div>
+  <figcaption id="cap-f8"></figcaption>
+</figure>
+
+<p>Two weak spots stand out. In the "meaning lost" cells the annotator often still gave high meaning scores: generated losses that drop a
+minor detail read as harmless, and lenient raters miss them (cell validity for meaning 0.64 against a 0.85 target). And some cells are
+intrinsically hard to generate: lengthening a sentence by explaining it reads as simpler even when the model is told to keep the difficulty,
+itself a sign of how entangled simplicity and length are.</p>
+<p><b>Measures on the contrast set.</b> The contrast set changes what the metrics appear to measure (<a class="xref" href="#f9"></a>).</p>
+
+<figure class="fig" id="f9">
+  <div class="fig-title">On the contrast set, simplicity metrics look better and meaning metrics look worse</div>
+  <div class="fig-sub">Correlation with human meaning (left) and simplicity (right): mean over the natural benchmarks (ring) → contrast-set
+  pilot (dot).</div>
+  <div class="legend" id="leg-f9"></div>
+  <div class="chart" id="c-f9"></div>
+  <figcaption>The judge rows use their meaning score on the left and their simplicity score on the right. Reference-based metrics (LENS,
+  BLEU, SARI, BERTScore against references) cannot run here: contrast items have no references.</figcaption>
+</figure>
+
+<p class="finding">Readability formulas and learned simplicity metrics correlate 0.62–0.74 with human simplicity, far above their natural-data
+average, with essentially no meaning signal. Only MeaningBERT (0.51), BERTScore against the source (0.37) and the judges' meaning scores
+(0.77, 0.70) track meaning; BLEU against the source, often used as a meaning proxy, does not (0.10).</p>
+<p>Both shifts are what the confound predicts. On natural benchmarks a readability formula's simplicity correlation is diluted wherever the
+benchmark's correlations work against it, and similarity to the source looks like a meaning measure partly because faithful outputs are also
+the long ones that copy the source. With the three factors nearly uncorrelated, neither distortion is there. All three pre-registered H6
+predictions fail in this pilot, in an informative direction: readability formulas do <em>not</em> collapse (consistent with
+<a class="xref" href="#r-length"></a>), and the learned metrics' fingerprints move away from their natural-data values (<a class="xref" href="#fcon"></a>).</p>
+
+<figure class="fig" id="fcon">
+  <div class="fig-title">Fingerprints on the contrast set</div>
+  <div class="fig-sub">Three-factor fingerprint of each measure on the contrast-set pilot (dot) and its mean over the natural benchmarks
+  (ring), against the design or against the annotator's ratings.</div>
+  <div class="controls" id="ctl-fcon"></div>
+  <div class="legend" id="leg-fcon"></div>
+  <div class="chart" id="c-fcon"></div>
+  <figcaption id="cap-fcon"></figcaption>
+</figure>
+
+<p class="finding">Against the design, every simplicity measure has a clearly negative length weight: SIMPLE −0.38 to −0.46, FKGL −0.45,
+ΔSLE −0.40, the judges' simplicity scores −0.39 and −0.49. With simplicity fixed by design, all of them score shorter outputs as simpler. On
+natural data their mean length weights are small and unstable (−0.21 to +0.13), so natural benchmarks hide the shortcut.</p>
+<p>The meaning measures behave as on natural data: the judges' meaning scores weigh meaning at 0.77–0.78 with no simplicity or length weight;
+MeaningBERT weighs meaning (0.50) and slightly penalises simplicity (−0.15). The judges' overall scores split their weight between meaning and
+simplicity (0.45 and 0.47 for Qwen) and also prefer shorter outputs (−0.37).</p>
+
+<h3 id="r-scoring"><span class="num">5.6</span>How a judge is scored matters as much as which judge</h3>
+<p>gpt-oss-120b has four times the parameters of Qwen3.8-27B, but on meaning it is significantly lower on six of the ten data sets (mean over
+the nine benchmarks 0.71 against 0.77), and on simplicity the two cannot be told apart anywhere except QATS 2016, where gpt-oss is lower.
+<a class="xref" href="#f12"></a> shows one reason. Qwen answers directly, so its probabilities over the five digits give a graded score, with
+hundreds of distinct values per benchmark; gpt-oss's score takes only five to eight values on most benchmarks. Scored by its answered digit
+alone, Qwen drops from 0.59 to 0.51 on simplicity, below gpt-oss (0.57), and from 0.77 to 0.74 on meaning. The two judges' fingerprints are
+nevertheless almost identical (<a class="xref" href="#tab-profiles"></a>): they measure the same thing with different resolution.</p>
+
+<figure class="fig" id="f12">
+  <div class="fig-title">Two judges, two ways of scoring</div>
+  <div class="fig-sub">Correlation with the human rating per benchmark: Qwen3.8-27B with its expected score (filled) and with its answered digit
+  alone (ring), and gpt-oss-120b, whose expected score is its answered digit. Hover a gpt-oss point for the paired difference with Qwen.</div>
+  <div class="controls" id="ctl-f12"></div>
+  <div class="legend" id="leg-f12"></div>
+  <div class="chart" id="c-f12"></div>
+  <figcaption id="cap-f12"></figcaption>
+</figure>
+
+<p class="finding">A comparison of LLM judges compares a model and its scoring rule together. With its graded score the smaller judge leads on
+meaning and ties on simplicity; scored by digits, as a reasoning judge has to be, it still leads on meaning but trails on simplicity.</p>
 
 <h3 id="r-prompts"><span class="num">5.7</span>A judge's simplicity score depends on its prompt</h3>
 <p>Everything above uses the main prompt j1. Under the four other prompts of <a class="xref" href="#tab-prompts"></a> (exploratory, not
@@ -567,13 +625,13 @@ the prompt moves a judge about as much as replacing the model. What moves is wha
 was (β<sub>M</sub> 0.67–0.80 under every prompt). On the contrast pilot, against the design, j1's simplicity score follows designed
 simplicity with almost no meaning in it (β<sub>S</sub> 0.77 and 0.67, β<sub>M</sub> 0.07 and 0.04); bare weakens it (0.56 and 0.51), and
 the reader framing makes Qwen's meaning score partly a simplicity score (β<sub>S</sub> 0.26).</p>
-<p>The length shortcut of <a class="xref" href="#r-judge-length"></a> is not a product of j1's wording. On the contrast pilot, controlling for
+<p>The length shortcut of <a class="xref" href="#r-length"></a> is not a product of j1's wording. On the contrast pilot, controlling for
 the design, every prompt treats shorter as simpler, for both judges (partial r −0.47 to −0.74). On the natural benchmarks the bare prompt,
 which lacks j1's note that simplicity "is not about length", makes the bias much stronger (Qwen: −0.25 to −0.78, meeting the pre-registered
 bias criterion on eight of the nine benchmarks); whether the note itself is what helps would need a prompt that differs from j1 by the note
 alone.</p>
 <p class="finding">A judge's meaning score is a property of the model; its simplicity score is a property of the model and its prompt. The
-simplicity results of <a class="xref" href="#r-judges"></a> belong to one carefully worded prompt, the best of the five we tried, and are a best
+simplicity results of <a class="xref" href="#r-rank"></a> belong to one carefully worded prompt, the best of the five we tried, and are a best
 case.</p>
 <p class="small">The prompt study is exploratory: with 60 items per natural benchmark the intervals are wide, and the 40 comparisons per
 judge and dimension are not corrected for multiplicity. Two prompts change more than the wording (bare drops the definition; reader asks
@@ -582,62 +640,72 @@ about the rewrite's own simplicity rather than its gain over the original); the 
 <!-- ============================================================ 6 -->
 <h2 id="howto"><span class="num">6</span>How to Evaluate a Simplification Metric</h2>
 <p>The results reduce to a short procedure. Each step needs at most a few correlations that a standard evaluation already computes, and each
-points to the evidence for it.</p>
+points to the evidence for it. LLM judges go through the same steps as any other metric.</p>
 <ol class="checklist">
-  <li><b>Report the benchmark's ρ next to every metric–human correlation.</b> Without it a simplicity correlation cannot be read: a metric that
-  tracks only meaning shows a simplicity correlation of about ρ · r(X, M), and ρ ranges from −0.37 to +0.74 across the public benchmarks
-  (<a class="xref" href="#r-confound"></a>).</li>
-  <li><b>Report the fingerprint (β<sub>M</sub>, β<sub>S</sub>) and R, not only the raw correlations,</b> and read its direction only where
-  R ≥ 0.20. Three correlations suffice (<a class="xref" href="#fcalc"></a>).</li>
-  <li><b>Compare metrics across benchmarks by fingerprint.</b> Rankings by β<sub>S</sub> agree across benchmarks far more than rankings by raw
-  correlation, most of all between benchmarks with different ρ (<a class="xref" href="#r-fp"></a>).</li>
-  <li><b>Check length.</b> Report the benchmark's r(S, L) and the metric's simplicity correlation with length partialled out; where
-  |r(S, L)| ≥ 0.3, add the three-way fingerprint or accuracy on equal-length pairs (<a class="xref" href="#r-length"></a>).</li>
+  <li><b>Report the benchmark's three correlations, r(M, S), r(M, L) and r(S, L), next to every metric–human correlation.</b> Without them a
+  simplicity correlation cannot be read: a metric that tracks only meaning or only length inherits one, and the three range from strongly
+  positive to strongly negative across the public benchmarks (<a class="xref" href="#r-confound"></a>).</li>
+  <li><b>Do not rank metrics for simplicity by raw correlation on one benchmark.</b> The winner changes from benchmark to benchmark and can be a
+  length ratio (<a class="xref" href="#r-rank"></a>).</li>
+  <li><b>Report the fingerprint (β<sub>M</sub>, β<sub>S</sub>, β<sub>L</sub>) and R,</b> and read its direction only where R ≥ 0.20. Six
+  correlations suffice (<a class="xref" href="#fcalc"></a>). Compare and rank metrics by fingerprint: rankings by β<sub>S</sub> agree
+  across benchmarks far more than rankings by raw correlation (<a class="xref" href="#r-fp"></a>).</li>
+  <li><b>Check length directly.</b> Report the metric's simplicity correlation with length partialled out, or its accuracy on equal-length
+  pairs (<a class="xref" href="#r-length"></a>).</li>
   <li><b>Test on data where the factors are crossed.</b> A factorial contrast set works as a unit test: a simplicity metric should follow
-  designed simplicity and not meaning or length, a meaning metric the reverse (<a class="xref" href="#r-contrast"></a>).</li>
+  designed simplicity and not meaning or length, a meaning metric the reverse. It is also where a length shortcut shows: on natural data the
+  length weights of simplicity metrics are small and unstable, on the contrast set clearly negative (<a class="xref" href="#r-contrast"></a>).</li>
   <li><b>Run the length test on every simplicity measure, judges included.</b> Every automatic measure we tested treats shorter as simpler
-  beyond what the annotator does (<a class="xref" href="#r-judge-length"></a>).</li>
+  beyond what the annotator does (<a class="xref" href="#r-length"></a>).</li>
   <li><b>For an LLM judge, report the prompt, its definition of simplicity and the scoring rule, and results under more than one prompt;
-  compare judges under the same scoring rule</b> (<a class="xref" href="#r-judges"></a>, <a class="xref" href="#r-prompts"></a>).</li>
+  compare judges under the same scoring rule</b> (<a class="xref" href="#r-scoring"></a>, <a class="xref" href="#r-prompts"></a>).</li>
 </ol>
 
 <figure class="fig" id="fcalc">
   <div class="fig-title">Fingerprint calculator</div>
-  <div class="fig-sub">Enter the three correlations a standard evaluation reports, or load a metric on one of the nine benchmarks.</div>
+  <div class="fig-sub">Enter the metric's three correlations and the benchmark's three, or load a measure on one of the nine benchmarks
+  (loading only a benchmark fills in its correlations). Leave length at 0 for the two-factor fingerprint.</div>
   <div class="controls" id="ctl-fcalc"></div>
   <div id="c-fcalc" class="calc-out" aria-live="polite"></div>
-  <figcaption>Profiles as in <a class="xref" href="#tab-profiles"></a>; here a weight counts as present when |β| ≥ 0.15. The calculator
-  uses two dimensions; with length as a third, the same formula applies with a 3 × 3 Σ.</figcaption>
+  <figcaption>Profiles as in <a class="xref" href="#tab-profiles"></a>; here a weight counts as present when |β| ≥ 0.15.</figcaption>
 </figure>
 
 <!-- ============================================================ 7 -->
 <h2 id="discussion"><span class="num">7</span>Discussion</h2>
 <p><b>Reading published metric comparisons.</b> A comparison of simplification metrics on one benchmark is a comparison under that
-benchmark's ρ. Where ρ is high, meaning metrics look like simplicity metrics; where it is negative, the same metrics appear to penalise
-simplicity. A conclusion drawn on one benchmark needs its ρ to be read, and the conclusions that carry over are those that hold across
-benchmarks with different ρ.</p>
+benchmark's correlations between meaning, simplicity and length. Where meaning and simplicity correlate, meaning metrics look like simplicity
+metrics; where shorter outputs are rated simpler, length ratios do. A conclusion drawn on one benchmark needs those correlations to be read,
+and the conclusions that carry over are those that hold across benchmarks with different correlations, or those stated as fingerprints.</p>
+<p><b>Length is the third factor, and natural data under-states it.</b> On natural benchmarks, adding length to the fingerprint changes little
+for the metrics that ignore it and exposes the ones that are mostly length. But the length weights of simplicity metrics are unstable there,
+and only the contrast set, where length is uncorrelated with the designed factors, shows them clearly: every simplicity measure we tested
+prefers shorter outputs. A length-controlled test belongs in every simplicity-metric evaluation.</p>
 <p><b>What the contrast set adds.</b> On natural data, a metric's meaning signal and its copying of the source come together. When meaning,
 simplicity and length are crossed by design, most metrics that looked like meaning metrics are not, and the metrics that look like simplicity
-metrics mostly are. The contrast set is the evidence natural benchmarks cannot provide, and its design labels allow every test to run without
-annotators.</p>
-<p><b>LLM judges.</b> For meaning, open LLM judges are now the strongest automatic measures we tested, and a 27B judge is at least as good as
+metrics mostly are, with a length shortcut. The contrast set is the evidence natural benchmarks cannot provide, and its design labels allow
+every test to run without annotators.</p>
+<p><b>LLM judges.</b> Scored as metrics, open LLM judges are the strongest meaning measures we tested, and a 27B judge is at least as good as
 a 120B one. For simplicity they are as good as the best metric, but only with a carefully worded prompt, and they share the metrics' length
 shortcut. Any comparison of judges is also a comparison of their scoring rules and prompts.</p>
 
 <!-- ============================================================ 8 -->
 <h2 id="conclusion"><span class="num">8</span>Conclusion</h2>
-<p>Validation correlations for simplification metrics mix what a metric measures with how a benchmark's annotators relate meaning and
-simplicity, and that relation ranges from strongly positive to negative across the public benchmarks. Fingerprints remove the mix with three
-correlations and make metric rankings agree across benchmarks; a length check and a factorial contrast set separate meaning, simplicity and
-length. Through the same lens, LLM judges are the best meaning measures available and, for simplicity, as good as their prompt. The
-checklist of <a class="xref" href="#howto"></a> makes these checks routine.</p>
+<p>Validation correlations for simplification metrics mix what a metric measures with how a benchmark's meaning ratings, simplicity ratings and
+output lengths relate, and those relations differ widely across the public benchmarks. As a result, which metric looks best depends on the
+benchmark. Fingerprints remove the mix with six correlations, make metric rankings agree across benchmarks and predict a metric's
+correlations on unseen benchmarks; a factorial contrast set separates meaning, simplicity and length by design and exposes a length shortcut
+shared by every automatic simplicity measure. Through the same lens, LLM judges are the best meaning measures available and, for simplicity,
+as good as their prompt. The checklist of <a class="xref" href="#howto"></a> makes these checks routine.</p>
 
 <h2 id="limitations">Limitations</h2>
-<p>English only. The nine benchmarks are of very uneven size (84 to 6,163 rated outputs), and four of them have ρ near zero. Length is measured
-as the compression ratio. The fingerprint is linear and item-level, and system-level conclusions may differ. The contrast-set items are
-generated by two open models, so their realism has to be shown, and the results in this draft come from a one-annotator pilot. The judges are
-two open models from two families; closed models may behave differently. The prompt study is exploratory and small. One pre-registered
-criterion (transfer, H2) was not met.</p>
+<p>English only. The nine benchmarks are of very uneven size (84 to 6,163 rated outputs). Length is measured as the compression ratio; other
+length measures may behave differently. Length is measured exactly and the ratings are not, so in the three-factor fingerprint some weight can
+move from a noisy rating to length; the noise correction exists only for the two-factor fingerprint. The three-factor analysis and the
+treatment of judges as metrics were added after the pre-registration and are exploratory. The fingerprint is linear and item-level, and
+system-level conclusions may differ. The contrast-set items are generated by two open models, so their realism has to be shown, and the
+results in this draft come from a one-annotator pilot. The judges are two open models from two families, scored on a sample of the largest
+benchmark; closed models may behave differently. The prompt study is exploratory and small. One pre-registered criterion (transfer, H2) was
+not met.</p>
 
 <h2 id="ethics">Ethics Statement</h2>
 <p>All benchmarks are public and used under their licences. The contrast set is built from public texts published in 2025–26; its annotation
@@ -658,7 +726,12 @@ gate reports. Contrast-set rows are from the one-annotator pilot and are explora
 random-effects pooling of ρ on Fisher z; Q, I² and τ². <b>Multiplicity.</b> Holm correction within the confirmatory family {H1, H2, H3, H8}.
 <b>Reliability.</b> Split-half per dimension (random rater halves, Spearman–Brown, 200 splits); ρ* = ρ / √(R<sub>M</sub>R<sub>S</sub>) and
 c* = c / √R. <b>Ranking consistency.</b> Kendall τ<sub>b</sub> between the metric rankings of two benchmarks, by raw r<sub>S</sub> and by
-β<sub>S</sub>. <b>Length.</b> L = compression ratio; partial r(X, S | L); equal-length pairs = two outputs of one source with |ΔL| ≤ 0.05 and
+β<sub>S</sub> (and likewise for meaning), over the measures present on both. <b>Three-factor fingerprint (exploratory).</b> β = Σ<sup>−1</sup>c
+with Σ the 3 × 3 correlation matrix of (M, S, L) on the items the measure has; cluster-bootstrap CIs (B = 1,000); the two-factor fingerprint on
+the same items is reported alongside. Transfer: leave-one-benchmark-out, ĉ = Σ<sub>k</sub> β̄ for the held-out benchmark k, mean absolute
+error over r(X, M), r(X, S) and r(X, L), against the mean raw correlations on the other benchmarks. Distance between two benchmarks = Euclidean
+distance between their (r(M, S), r(M, L), r(S, L)). Contrast set, design view: M = 1 for meaning kept, 0 for lost; S = designed −1, 0, +1;
+L = measured compression ratio; factorial items only. <b>Length.</b> L = compression ratio; partial r(X, S | L); equal-length pairs = two outputs of one source with |ΔL| ≤ 0.05 and
 clearly different human simplicity. <b>Judges.</b> Expected score over the top-10 digit log-probabilities; for the prompt study, prompts with a
 reversed scale are flipped back and the reader prompt's absolute simplicity is mapped onto −2…+2.</p>
 
@@ -762,8 +835,8 @@ appear in a submission.</p>
 <h3>Planned work</h3>
 <div class="callout plan"><div class="kicker">Contrast set</div>
 <ul>
-  <li><b>G1 gate, Sun 29 Nov:</b> the pilot passes H5 with three annotators → full set; otherwise re-pilot or natural data only. A third
-  annotator is being recruited; the second is under way.</li>
+  <li><b>G1 gate:</b> the pilot passes H5 with three annotators → full set; otherwise re-pilot or natural data only. All three annotators
+  have started: one has finished the pilot, the second is at 39%, the third (started 4 Dec) at 9%.</li>
   <li><b>Prompts v2:</b> one kind of change per "one fact changed" item (entity, number, negation, relation, rotated) and cell-specific
   instructions for the hard cells; a 40-slot re-pilot decides whether prompts are frozen.</li>
   <li><b>Full set:</b> 150 sources, ≈ 1,050 items; generation 30 Nov – 2 Dec, validation 3–6 Dec, annotation 7–18 Dec (≥ 50% by 13 Dec);
@@ -773,7 +846,8 @@ appear in a submission.</p>
 <div class="callout plan"><div class="kicker">LLM judges</div>
 <ul>
   <li>Both judges on the full contrast set after annotation; H7 final at G4 (19 Dec).</li>
-  <li>Judge fingerprints with bootstrap CIs, and the judge-versus-judge differences with the digit-only scores bootstrapped too.</li>
+  <li>The judge-versus-judge differences with the digit-only scores bootstrapped too. (Judge fingerprints with bootstrap CIs: done, as
+  part of the three-factor analysis.)</li>
 </ul></div>
 
 <h3>Timeline</h3>
@@ -781,7 +855,7 @@ appear in a submission.</p>
 <thead><tr><th>Gate</th><th>Date</th><th>Decides</th><th>Status</th></tr></thead>
 <tbody>
 <tr><td>G0 Feasibility</td><td>Thu 19 Nov</td><td>Benchmarks, annotators, ethics, novelty</td><td><span class="badge pass">Done</span> 9 benchmarks, ethics approved, novelty scan; 2 of 3 annotators</td></tr>
-<tr><td>G1 Pilot</td><td>Sun 29 Nov</td><td>Contrast set passes H5 → full set</td><td><span class="badge warn">In progress</span> pilot rated by 1 of 3 annotators</td></tr>
+<tr><td>G1 Pilot</td><td>Sun 29 Nov</td><td>Contrast set passes H5 → full set</td><td><span class="badge warn">In progress</span> pilot complete for 1 of 3 annotators; the other two under way</td></tr>
 <tr><td>G2 Story</td><td>Sun 6 Dec</td><td>Paper framing from Experiment 1</td><td><span class="badge pass">Results ready</span> pre-registered rule points to the descriptive framing</td></tr>
 <tr><td>G3 Production</td><td>Sun 13 Dec</td><td>Full set validated, annotation ≥ 50%, judges on natural data</td><td><span class="badge warn">In progress</span> both judges done on natural data</td></tr>
 <tr><td>G4 Data complete</td><td>Sat 19 Dec</td><td>Annotation done; H5, H6, H7</td><td><span class="badge plan">Planned</span></td></tr>
@@ -813,8 +887,13 @@ appear in a submission.</p>
   <li><b>System-level fingerprints</b> in an appendix, for the benchmarks with at least six systems, because many metric papers report
   system-level correlations. <i>Cost: one analysis on existing scores.</i></li>
 </ul></div>
+<div class="callout proposal"><div class="kicker">Decision (6 Dec) · three factors, judges as metrics</div><ul>
+  <li>The paper now leads with the three-factor fingerprint (meaning, simplicity, length = compression ratio) and treats each judge question as
+  a metric; Results follow the order correlations → rankings → fingerprints. The pre-registered two-factor tests stay in Appendix A, unchanged.
+  The three-factor analysis is exploratory and labelled as such.</li>
+</ul></div>
 <div class="callout proposal"><div class="kicker">Proposal · resources</div><ul>
-  <li><b>Fingerprint cards</b>: one row per metric and judge (β<sub>M</sub>, β<sub>S</sub>, R, stability, length retention, contrast-set r),
+  <li><b>Fingerprint cards</b>: one row per metric and judge (β<sub>M</sub>, β<sub>S</sub>, β<sub>L</sub>, R, stability, length retention, contrast-set fingerprint),
   as the paper's practical table. <i>Cost: assembled from existing results.</i></li>
 </ul></div>
 </div>
