@@ -260,12 +260,12 @@ scores are means over raters, and all correlations are item-level.</p>
 </figure>
 
 <h3 id="s-metrics"><span class="num">4.2</span>Metrics</h3>
-<p>Eighteen metrics in three groups: similarity to references or to the source (BLEU, SARI, iBLEU, BERTScore; BLEU and BERTScore against the
-source; SAMSA); learned metrics (LENS, LENS-SALSA, MeaningBERT, SIMPLE small, base and large); and length and readability proxies
-(output-versus-source gains in sentence length, word length, FKGL, FRE and SLE). Compression ratio, the nineteenth metric of the
+<p>Seventeen metrics in three groups: similarity to references or to the source (BLEU, SARI, iBLEU, BERTScore; BLEU and BERTScore against the
+source); learned metrics (LENS, LENS-SALSA, MeaningBERT, SIMPLE small, base and large); and length and readability proxies
+(output-versus-source gains in sentence length, word length, FKGL, FRE and SLE). Compression ratio, also a metric in the
 pre-registered analysis, is the length factor L. To these we add six judge measures, the meaning, simplicity and overall scores of each of
 the two LLM judges. Reference-based metrics cannot run on QATS 2016, which has no references, nor on the contrast set. Our scores reproduce
-all 19 recomputable correlations published in the SIMPLE paper within 0.01.</p>
+all 17 recomputable correlations published in the SIMPLE paper within 0.01.</p>
 
 <h3 id="s-contrast"><span class="num">4.3</span>Contrast set</h3>
 <p>Sources are hard-to-read sentences (20–45 tokens, FKGL ≥ 10) published in 2025–26 on Wikipedia, Wikinews, MedlinePlus and gov.uk, excluding
@@ -362,7 +362,7 @@ ranks every metric and judge measure on every benchmark.</p>
 
 <p class="finding">By raw correlation with simplicity, seven different measures come first on the nine benchmarks, and two benchmarks agree on
 the order of the measures with Kendall τ = 0.46 on average. On Structural Simplicity, where shorter outputs are rated simpler, the top
-"simplicity metric" is sentence-length gain, a pure length ratio. Rankings for meaning are far more consistent (τ = 0.71): an LLM judge's
+"simplicity metric" is sentence-length gain, a pure length ratio. Rankings for meaning are far more consistent (τ = 0.72): an LLM judge's
 meaning score is first or second on eight of the nine benchmarks.</p>
 <p>Switch the ranking to the fingerprint weight β<sub>S</sub> and the simplicity rankings agree much more (τ = 0.70); sentence-length gain
 drops from first to near last on Structural Simplicity, and learned simplicity metrics and the judges' simplicity scores take the top
@@ -443,7 +443,7 @@ pre-registered two-factor test passed (82% of metrics stable; <a class="xref" hr
 
 <p class="finding">For simplicity, ranking by β<sub>S</sub> instead of raw r<sub>S</sub> raises the agreement between two benchmarks from
 τ = 0.46 to 0.70 on average (gain +0.24), and the gain grows with how different the two benchmarks are (Spearman 0.83). For meaning the
-rankings already agree (0.71 raw, 0.72 by β<sub>M</sub>).</p>
+rankings already agree (0.72 raw and by β<sub>M</sub>).</p>
 <p><b>Transfer.</b> The stronger test predicts a measure's correlations with meaning, simplicity and length on a benchmark it has not seen,
 from its mean fingerprint on the other eight and the held-out benchmark's three correlations (<a class="xref" href="#f6"></a>).</p>
 
@@ -456,9 +456,9 @@ from its mean fingerprint on the other eight and the held-out benchmark's three 
   <figcaption id="cap-f6"></figcaption>
 </figure>
 
-<p class="finding">The three-factor fingerprint cuts the prediction error by 33% (0.130 against 0.194) and wins for 23 of 24 measures; the
+<p class="finding">The three-factor fingerprint cuts the prediction error by 32% (0.131 against 0.193) and wins for 22 of 23 measures; the
 two-factor fingerprint, on the same measures, by 30%. The gain is largest for the benchmarks least like the others.</p>
-<p>The pre-registered version of this test (two factors, 19 metrics, no judges) fell short of its 40% target with a 24% reduction. With four of
+<p>The pre-registered version of this test (two factors, 18 metrics, no judges) fell short of its 40% target with a 23% reduction. With four of
 nine benchmarks near r(M, S) = 0, most held-out benchmarks look like the average of the others, and the naive baseline is hard to beat there;
 where a benchmark differs, the fingerprint is what carries over.</p>
 
@@ -474,7 +474,7 @@ where a benchmark differs, the fingerprint is what carries over.</p>
   <div class="chart" id="c-f7a"></div>
   <div class="two-col"><div class="chart" id="c-f7b"></div><div class="chart" id="c-f7c"></div></div>
   <figcaption>(c): grey band = chance (0.50 ± 0.07); vertical line = the pre-registered 0.60 bar for at least one metric. Pre-registered
-  analysis: 19 metrics including compression ratio, no judges.</figcaption>
+  analysis: 18 metrics including compression ratio, no judges.</figcaption>
 </figure>
 
 <p class="finding">Compression ratio and sentence-length gain lose their whole simplicity signal once length is controlled and sit at chance on

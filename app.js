@@ -223,7 +223,7 @@
     const P = JUDGES.map((j) => ({ ...j, ...prog(j.key) }));
     const nDone = P.filter((p) => p.done >= p.tot).length;
     const tiles = [
-      { label: "Experiment 1 · natural benchmarks", value: "Final", sub: "9 benchmarks, 18 metrics + 2 judges; (M, S, L) fingerprints", frac: 1 },
+      { label: "Experiment 1 · natural benchmarks", value: "Final", sub: "9 benchmarks, 17 metrics + 2 judges; (M, S, L) fingerprints", frac: 1 },
       { label: "Experiment 2 · contrast set", value: "Pilot, 1 of 3 annotators", sub: "199 items rated; full set planned for Dec", frac: 1 / 3 },
       { label: "Experiment 3 · LLM judges", value: nDone === P.length ? "Both judges done" : `${nDone} of ${P.length} judges done`,
         sub: "natural sample and contrast pilot; full contrast set planned", frac: P.reduce((s, p) => s + Math.min(1, p.done / p.tot), 0) / P.length },
@@ -691,7 +691,7 @@
       { key: "mae_fp", label: "MAE fingerprint", num: true, fmt: (v) => f2(v, 3) }, { key: "mae_naive", label: "MAE naive", num: true, fmt: (v) => f2(v, 3) }, { key: "gain", label: "reduction", num: true, fmt: pct }]));
     $("cap-f6").textContent = `Three factors: error ${f2(T3.mae_fp, 3)} against ${f2(T3.mae_naive, 3)} naive (−${pct(T3.reduction)}), fingerprint better for ${T3.metrics_fp_better} of ${T3.n_metrics} measures, ` +
       `predicting r with meaning, simplicity and length. Two factors on the same measures: −${pct(T2.reduction)} (${T2.metrics_fp_better} of ${T2.n_metrics}). ` +
-      "The pre-registered two-factor test (H2, 19 metrics, judges not included) reached −24% against a 40% target (Appendix A).";
+      "The pre-registered two-factor test (H2, 18 metrics, judges not included) reached −23% against a 40% target (Appendix A).";
   });
 
   // ---------------------------------------------------------------- Figure: fingerprints on the contrast set
